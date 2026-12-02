@@ -2,6 +2,7 @@ import type { Locator, Page } from 'playwright';
 import { detectChallenge } from '../detect/challenge.js';
 import { aiNote, type AiNavigator } from './ai-nav.js';
 import { ElementNotFound, StepAbort, StepRunner, VariantRequired } from './runner.js';
+import type { StoreGet } from './store-get.js';
 
 /** Selectors that cover Shopify's Dawn theme and most Online Store 2.0 themes. */
 export const SEL = {
@@ -32,6 +33,8 @@ export interface ShopifyJourneyContext {
   productTitle?: string;
   searchTerm?: string;
   consoleErrors: string[];
+  /** Fetches store URLs (product feed, /cart.js) through the scan's browser; see store-get.ts. */
+  get: StoreGet;
   /** HTML of the product page, kept for AI-readiness checks. */
   productHtml?: string;
   cartText?: string;
@@ -73,8 +76,8 @@ export async function runShopifyJourney(page: Page, runner: StepRunner, ctx: Sho
   });
 
   await runner.run('Find a product', async () => {
-    const res = await page.request.get(`${ctx.origin}/products.json?limit=10`, { failOnStatusCode: false });
-    if (res.ok()) {
+    const res = await ctx.get(`${ctx.origin}/products.json?limit=10`).catch(() => null);
+    if (res?.ok()) {
       const data = (await res.json().catch(() => null)) as { products?: Array<{ handle: string; title: string; variants?: Array<{ available?: boolean }> }> } | null;
       const product = data?.products?.find((p) => p.variants?.some((v) => v.available !== false)) ?? data?.products?.[0];
       if (product) {
@@ -120,7 +123,8 @@ export async function runShopifyJourney(page: Page, runner: StepRunner, ctx: Sho
       }
     }
     if (!ctx.productUrl) throw new ElementNotFound('No product could be found from the catalogue, the home page or a collection page');
-    return { detail: ctx.productTitle ? `Picked "${ctx.productTitle}"` : `Picked ${ctx.productUrl}`, internalNote: note };
+    const slug = new URL(ctx.productUrl).pathname.split('/').filter(Boolean).pop()?.replace(/[-_]+/g, ' ');
+    return { detail: ctx.productTitle ? `Picked "${ctx.productTitle}"` : slug ? `Picked "${slug}"` : 'Picked a product', technical: ctx.productUrl, internalNote: note };
   });
 
   // Search is useful but not essential to buying, so a failure here does not stop the journey.
@@ -132,9 +136,11 @@ export async function runShopifyJourney(page: Page, runner: StepRunner, ctx: Sho
       const term = searchTerm ?? words.find((w) => w.length > 3) ?? 'shirt';
       ctx.searchTerm = term;
       await runner.goto(`${ctx.origin}/search?q=${encodeURIComponent(term)}&type=product`);
-      const hits = await page.locator(SEL.productLink).count();
-      if (hits === 0) throw new StepAbort('fail', `Searching for "${term}" returned no products`);
-      return `"${term}" returned ${hits} product link(s)`;
+      // Count products, not links: a theme often links each product twice (image and title).
+      const hrefs = await page.locator(SEL.productLink).evaluateAll((as) => as.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
+      const hits = new Set(hrefs).size;
+      if (hits === 0) throw new StepAbort('fail', `Searching for "${term}" found no products`);
+      return { detail: `Searching for "${term}" found ${hits} product${hits === 1 ? '' : 's'}`, technical: `${hrefs.length} product links on the search page` };
     },
     false,
   );
@@ -164,7 +170,7 @@ export async function runShopifyJourney(page: Page, runner: StepRunner, ctx: Sho
           notes.push(aiNote(pick));
         }
       }
-      if (await button.isDisabled()) throw new VariantRequired('"Add to cart" button is disabled (product may be sold out)');
+      if (await button.isDisabled()) throw new VariantRequired('The "Add to cart" button can\'t be pressed (the product may be sold out, or a size or colour must be chosen first)');
     }
     const shown = (await price.innerText()).replace(/\s+/g, ' ').trim().slice(0, 40);
     return { detail: `Price shown: ${shown}`, internalNote: notes.join('; ') || undefined };
@@ -175,12 +181,14 @@ export async function runShopifyJourney(page: Page, runner: StepRunner, ctx: Sho
     await (ctx.addToCartSelector ? page.locator(ctx.addToCartSelector) : visible(page, SEL.addToCart)).click();
     const res = await added;
     // Themes either post via AJAX (200) or submit the form and redirect (302); only 4xx/5xx is a failure.
-    if (res && res.status() >= 400) throw new StepAbort('fail', `The store rejected the add-to-cart request (HTTP ${res.status()})`);
+    if (res && res.status() >= 400) {
+      throw new StepAbort('fail', 'Your store showed an error when we clicked Add to cart', `POST /cart/add returned HTTP ${res.status()}`);
+    }
     await page.waitForLoadState('load', { timeout: 10_000 }).catch(() => undefined);
-    const cart = await page.request.get(`${ctx.origin}/cart.js`, { failOnStatusCode: false });
-    const count = cart.ok() ? ((await cart.json().catch(() => ({}))) as { item_count?: number }).item_count ?? 0 : 0;
-    if (count < 1) throw new StepAbort('fail', 'Clicked "Add to cart" but the cart is still empty');
-    return `Cart has ${count} item(s)`;
+    const cart = await ctx.get(`${ctx.origin}/cart.js`).catch(() => null);
+    const count = cart?.ok() ? ((await cart.json().catch(() => ({}))) as { item_count?: number }).item_count ?? 0 : 0;
+    if (count < 1) throw new StepAbort('fail', 'We clicked "Add to cart" but the cart is still empty', cart ? `/cart.js item_count ${count}` : '/cart.js could not be read');
+    return `The cart has ${count} item${count === 1 ? '' : 's'}`;
   });
 
   await runner.run('Cart', async () => {
@@ -204,7 +212,7 @@ export async function runShopifyJourney(page: Page, runner: StepRunner, ctx: Sho
     const challenge = await detectChallenge(page);
     if (challenge) throw new StepAbort('blocked', challenge.reason);
     if (!(await shows(visible(page, SEL.checkoutContact), checkoutWait))) {
-      throw new StepAbort('fail', 'Checkout page opened but the contact/email form did not appear');
+      throw new StepAbort('fail', 'The checkout page opened, but the form for contact details did not appear');
     }
     const hasPayment = /payment/i.test(await page.locator('body').innerText());
     // Stop here. We never enter personal details or submit payment on a live store.

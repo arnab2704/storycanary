@@ -2,8 +2,20 @@ import type { Page, Response } from 'playwright';
 
 export interface ChallengeInfo {
   vendor: 'akamai' | 'cloudflare' | 'captcha' | 'shopify-bot-protection' | 'generic';
+  /** Technical: what we detected (vendor, status). For Technical details. */
   reason: string;
+  /** Owner-facing, plain English. */
+  plain: string;
 }
+
+const PLAIN: Record<ChallengeInfo['vendor'], string> = {
+  akamai: "Your store's security service (Akamai) turned our test shopper away",
+  cloudflare: "Your store's security check (Cloudflare) stopped our test shopper",
+  captcha: 'A "prove you\'re human" puzzle (CAPTCHA) stopped our test shopper',
+  'shopify-bot-protection': "Shopify's bot protection stopped our test shopper",
+  generic: 'Your store turned our test shopper away',
+};
+const found = (vendor: ChallengeInfo['vendor'], reason: string): ChallengeInfo => ({ vendor, reason, plain: PLAIN[vendor] });
 
 /**
  * Detects bot-protection pages. We never try to solve or evade them:
@@ -19,13 +31,13 @@ export async function detectChallenge(page: Page, response?: Response | null): P
   const text = html.toLowerCase();
 
   if (server.includes('akamaighost') && status === 403) {
-    return { vendor: 'akamai', reason: 'Akamai returned 403 Access Denied' };
+    return found('akamai', 'Akamai returned 403 Access Denied');
   }
   if (/access denied/.test(title) && /reference\s*#/.test(text)) {
-    return { vendor: 'akamai', reason: 'Akamai-style Access Denied page' };
+    return found('akamai', 'Akamai-style Access Denied page');
   }
   if (headers['cf-mitigated'] === 'challenge' || /just a moment/.test(title) || text.includes('/cdn-cgi/challenge-platform/')) {
-    return { vendor: 'cloudflare', reason: 'Cloudflare challenge page' };
+    return found('cloudflare', 'Cloudflare challenge page');
   }
 
   const captchaFrame = await page
@@ -34,14 +46,14 @@ export async function detectChallenge(page: Page, response?: Response | null): P
     .isVisible({ timeout: 500 })
     .catch(() => false);
   if (captchaFrame) {
-    return { vendor: 'captcha', reason: 'A CAPTCHA was shown' };
+    return found('captcha', 'A CAPTCHA was shown');
   }
 
   if (page.url().includes('/challenge') && text.includes('shopify')) {
-    return { vendor: 'shopify-bot-protection', reason: 'Shopify bot-protection challenge' };
+    return found('shopify-bot-protection', 'Shopify bot-protection challenge');
   }
   if (status === 403 || status === 429) {
-    return { vendor: 'generic', reason: `Server refused the request (HTTP ${status})` };
+    return found('generic', `Server refused the request (HTTP ${status})`);
   }
   return null;
 }

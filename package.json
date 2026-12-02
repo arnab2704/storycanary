@@ -12,6 +12,7 @@
     "dev:mock": "npm run dev:mock -w @storecanary/web",
     "db:reset": "npm run db:reset -w @storecanary/web",
     "db:prune": "npm run db:prune -w @storecanary/web",
+    "stats": "npm run stats -w @storecanary/web",
     "scan": "npm run scan -w @storecanary/scanner --",
     "smoke": "npm run smoke -w @storecanary/scanner --",
     "test": "npm test --workspaces --if-present",

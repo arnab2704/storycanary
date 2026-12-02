@@ -1,13 +1,12 @@
 import { SUMMARY_MAX_SENTENCES, SUMMARY_MAX_WORDS } from './summary.js';
-import type { ScanResult, Status } from '../types.js';
+import type { ScanResult } from '../types.js';
+import { BLOCKED_NOTE, CHECK_GROUPS, SAFETY_FOOTER, scoreGrade, STATUS_LABEL as BADGE } from './view.js';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const BADGE: Record<Status, string> = { pass: 'Pass', fail: 'Problem', blocked: 'Blocked', skipped: 'Not reached' };
-const CATEGORY: Record<string, string> = { checkout: 'Can customers buy?', 'ai-readiness': 'Can AI assistants shop here?', 'speed-trust': 'Speed and trust' };
 
 export function renderHtml(r: ScanResult): string {
-  const grade = r.score >= 85 ? 'good' : r.score >= 60 ? 'ok' : 'bad';
+  const grade = scoreGrade(r.score);
   const host = new URL(r.storeUrl).host;
   const findings = r.findings
     .map(
@@ -27,12 +26,11 @@ export function renderHtml(r: ScanResult): string {
 </li>`,
     )
     .join('\n');
-  const checks = (['checkout', 'ai-readiness', 'speed-trust'] as const)
-    .filter((c) => c !== 'checkout')
-    .map((cat) => {
-      const rows = r.checks.filter((c) => c.category === cat);
+  const checks = CHECK_GROUPS
+    .map(({ category, title }) => {
+      const rows = r.checks.filter((c) => c.category === category);
       if (!rows.length) return '';
-      return `<h3>${CATEGORY[cat]}</h3><table>${rows
+      return `<h3>${title}</h3><table>${rows
         .map((c) => `<tr><td><span class="badge ${c.status}">${BADGE[c.status]}</span></td><td>${esc(c.label)}${c.detail ? `<div class="detail">${esc(c.detail)}</div>` : ''}</td></tr>`)
         .join('')}</table>`;
     })
@@ -78,7 +76,7 @@ details.tech td:first-child{width:auto}details.tech code{font:12px/1.4 ui-monosp
   <div class="meta">${esc(new Date(r.startedAt).toUTCString())} · ${r.device} · ${(r.durationMs / 1000).toFixed(0)}s · platform: ${r.platform}</div>
   <p class="summary">${esc(r.summary)}</p></div>
 </header>
-${r.blocked ? '<div class="partial"><strong>Partial result.</strong> Bot protection stopped our test shopper, so later steps were not checked. This is not the same as your checkout being broken.</div>' : ''}
+${r.blocked ? `<div class="partial"><strong>Partial result.</strong> ${esc(BLOCKED_NOTE)}</div>` : ''}
 <h2>What to fix, most important first</h2>
 ${r.findings.length ? `<ul>${findings}</ul>` : '<p>No issues found.</p>'}
 <h2>The shopping journey we tried</h2>
@@ -86,19 +84,25 @@ ${r.findings.length ? `<ul>${findings}</ul>` : '<p>No issues found.</p>'}
 <h2>Other checks</h2>
 ${checks}
 ${technical}
-<footer>StoreCanary never enters personal details or submits payment. It stops on the checkout page.</footer>
+<footer>${SAFETY_FOOTER}</footer>
 </main></body></html>
 `;
 }
 
 /**
- * Developer-only details, collapsed at the bottom of the report: internal step notes, the --ai-nav log and
+ * Developer-only details, collapsed at the bottom of the report: the technical detail behind steps, checks and findings, internal step notes, the --ai-nav log and
  * Claude usage. Left out entirely when there is nothing to show. Nothing in here is written for store owners.
  */
 function renderTechnical(r: ScanResult): string {
   const notes = r.steps.filter((s) => s.internalNote);
   const log = r.aiNavigation ?? [];
-  if (!notes.length && !log.length && !r.usage?.calls) return '';
+  const refused = r.blockedRequests ?? [];
+  const tech = [
+    ...r.steps.filter((s) => s.technical).map((s) => [`Step: ${s.name}`, s.technical!]),
+    ...r.checks.filter((c) => c.technical).map((c) => [`Check: ${c.id}`, c.technical!]),
+    ...r.findings.filter((f) => f.technical).map((f) => [`Finding: ${f.id}`, f.technical!]),
+  ];
+  if (!notes.length && !log.length && !r.usage?.calls && !refused.length && !tech.length) return '';
   const decision = (d: unknown) => {
     if (d && typeof d === 'object' && 'action' in d && 'target' in d) {
       const x = d as { action: string; target: string; reason?: string };
@@ -116,10 +120,12 @@ function renderTechnical(r: ScanResult): string {
     .join('\n');
   return `<details class="tech" id="technical-details">
 <summary>Technical details (for your developer)</summary>
-<p class="who">For whoever maintains the store's theme or this scanner. Nothing here is a problem with your store.</p>
+<p class="who">For whoever maintains the store's theme or this scanner. It is the raw detail behind the findings above.</p>
+${tech.length ? `<h3>What we measured</h3><ul>${tech.map(([k, v]) => `<li><strong>${esc(k)}:</strong> <code>${esc(v)}</code></li>`).join('')}</ul>` : ''}
 ${notes.length ? `<h3>Internal notes</h3><ul>${notes.map((s) => `<li><strong>${esc(s.name)}:</strong> ${esc(s.internalNote)}</li>`).join('')}</ul>` : ''}
 ${log.length ? `<h3>AI navigation log</h3><table><tr><th>Call</th><th>Step / goal</th><th>Outcome</th><th>Decision</th><th>Suggested selector</th><th>Tokens in / out</th><th>Time</th></tr>${rows}</table>` : ''}
 ${r.usage?.calls ? `<h3>Claude usage</h3><p>${r.usage.calls} call${r.usage.calls === 1 ? '' : 's'}, ${(r.usage.inputTokens + r.usage.outputTokens).toLocaleString('en-GB')} tokens (${r.usage.inputTokens.toLocaleString('en-GB')} in, ${r.usage.outputTokens.toLocaleString('en-GB')} out)${r.aiNavigation?.length ? '' : ' (summary only)'}${r.summarySource === 'template' && r.summaryFallbackReason ? `. Summary written by the template: ${esc(r.summaryFallbackReason)}` : ''}</p>` : ''}
+${refused.length ? `<h3>Requests not made (private or internal addresses)</h3><ul>${refused.map((b) => `<li><code>${esc(b.url)}</code> (${esc(b.reason)})</li>`).join('')}</ul>` : ''}
 ${r.summaryRejected ? `<p>Claude's summary was not used (${esc(r.summaryFallbackReason)}): it had ${r.summaryRejected.words} words and ${r.summaryRejected.sentences} sentences (limits: ${SUMMARY_MAX_WORDS} words, ${SUMMARY_MAX_SENTENCES} sentences).</p>` : ''}
 </details>`;
 }

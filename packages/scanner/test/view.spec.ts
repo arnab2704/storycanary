@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test';
+import { ownerReport, scoreGrade, STATUS_LABEL } from '../src/report/view.js';
+import type { ScanResult } from '../src/types.js';
+
+const result: ScanResult = {
+  storeUrl: 'https://shop.example/',
+  platform: 'shopify',
+  startedAt: '2026-12-02T10:00:00.000Z',
+  durationMs: 31_000,
+  device: 'mobile',
+  steps: [
+    { name: 'Home page', status: 'pass', durationMs: 900, detail: 'Loaded "Home"', screenshot: '01-home-page.png' },
+    { name: 'Find a product', status: 'pass', durationMs: 7000, detail: 'Found "Shirt"', internalNote: 'Element found with AI assistance (call 1)' },
+    { name: 'Add to cart', status: 'fail', durationMs: 2000, detail: 'Cart is still empty', screenshot: '03-add-to-cart.png' },
+  ],
+  checks: [
+    { id: 'robots-ai', category: 'ai-readiness', label: 'robots.txt lets AI assistants read product pages', status: 'pass' },
+    { id: 'lcp', category: 'speed-trust', label: 'Main content shows quickly', status: 'pass', detail: '1.2s' },
+  ],
+  findings: [
+    { id: 'step-add-to-cart', category: 'checkout', severity: 'critical', title: '"Add to cart" does not work', fix: 'Undo recent changes.', evidence: 'Cart is still empty' },
+    { id: 'robots', category: 'ai-readiness', severity: 'high', title: 'AI assistants are blocked', fix: 'Edit robots.txt.' },
+    { id: 'returns', category: 'speed-trust', severity: 'low', title: 'No returns link', fix: 'Add one.' },
+  ],
+  metrics: { lcpMs: 1200 },
+  aiNavigation: [{ step: 'Find a product', goal: 'find-product', pageUrl: 'https://shop.example/', model: 'm', outcome: 'used', durationMs: 900 }],
+  score: 40,
+  blocked: false,
+  summary: 'A shopper can open a product page, but adding it to the cart does not work.',
+  usage: { calls: 2, inputTokens: 900, outputTokens: 80 },
+  summarySource: 'claude',
+  summaryRejected: { words: 90, sentences: 4 },
+  blockedRequests: [{ url: 'http://10.0.0.1/x.png', reason: 'private-address' }],
+};
+
+test('owner report: nothing developer-only is included (internal notes, AI log, usage, blocked requests)', () => {
+  const v = ownerReport(result, { unlocked: true });
+  const json = JSON.stringify(v);
+  for (const secret of ['internalNote', 'AI assistance', 'aiNavigation', 'usage', 'inputTokens', 'blockedRequests', '10.0.0.1', 'summaryRejected', 'summarySource']) {
+    expect(json, secret).not.toContain(secret);
+  }
+  expect(v.steps.map((s) => s.name)).toEqual(['Home page', 'Find a product', 'Add to cart']);
+});
+
+test('owner report, locked: only the most important finding is included; the rest are counted, not sent', () => {
+  const v = ownerReport(result, { unlocked: false });
+  expect(v.findings.map((f) => f.title)).toEqual(['"Add to cart" does not work']);
+  expect(v.lockedFindings).toBe(2);
+  expect(JSON.stringify(v)).not.toContain('AI assistants are blocked');
+  expect(JSON.stringify(v)).not.toContain('Edit robots.txt');
+});
+
+test('owner report, unlocked: every finding, nothing locked', () => {
+  const v = ownerReport(result, { unlocked: true });
+  expect(v.findings).toHaveLength(3);
+  expect(v.lockedFindings).toBe(0);
+});
+
+test('owner report groups the other checks under plain-English headings, in a fixed order', () => {
+  const v = ownerReport(result, { unlocked: true });
+  expect(v.checkGroups.map((g) => g.title)).toEqual(['Can AI assistants shop here?', 'Speed and trust']);
+});
+
+test('labels and grades match the HTML report', () => {
+  expect(STATUS_LABEL).toEqual({ pass: 'Pass', fail: 'Problem', blocked: 'Blocked', skipped: 'Not reached' });
+  expect([scoreGrade(100), scoreGrade(85), scoreGrade(84), scoreGrade(60), scoreGrade(59)]).toEqual(['good', 'good', 'ok', 'ok', 'bad']);
+});

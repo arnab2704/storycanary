@@ -7,3 +7,4 @@ next-env.d.ts
 *.tsbuildinfo
 playwright-report/
 .env
+.next-e2e/

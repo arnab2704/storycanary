@@ -1,0 +1,103 @@
+/**
+ * The owner-facing report as data, shared by the CLI's HTML report and the web app.
+ * Type-only imports: safe to load in any bundle (no Playwright, no Node built-ins).
+ */
+import type { CheckResult, Finding, ScanResult, Status, StepResult } from '../types.js';
+
+export const STATUS_LABEL: Record<Status, string> = { pass: 'Pass', fail: 'Problem', blocked: 'Blocked', skipped: 'Not reached' };
+
+export const CHECK_GROUPS = [
+  { category: 'ai-readiness', title: 'Can AI assistants shop here?' },
+  { category: 'speed-trust', title: 'Speed and trust' },
+] as const;
+
+export type Grade = 'good' | 'ok' | 'bad';
+export const scoreGrade = (score: number): Grade => (score >= 85 ? 'good' : score >= 60 ? 'ok' : 'bad');
+
+export const BLOCKED_NOTE =
+  'Bot protection stopped our test shopper, so later steps were not checked. This is not the same as your checkout being broken.';
+export const SAFETY_FOOTER = 'StoreCanary never enters personal details or submits payment. It stops on the checkout page.';
+
+export interface OwnerStep {
+  name: string;
+  status: Status;
+  detail?: string;
+  durationMs: number;
+  screenshot?: string;
+}
+
+export interface OwnerReport {
+  storeUrl: string;
+  host: string;
+  startedAt: string;
+  durationMs: number;
+  device: ScanResult['device'];
+  score: number;
+  grade: Grade;
+  blocked: boolean;
+  summary: string;
+  steps: OwnerStep[];
+  /** All findings when unlocked; otherwise only the most important one. */
+  findings: Finding[];
+  /** How many findings are held back until the owner gives an email address. */
+  lockedFindings: number;
+  totalFindings: number;
+  checkGroups: { title: string; checks: Pick<CheckResult, 'id' | 'label' | 'status' | 'detail'>[] }[];
+}
+
+/**
+ * Picks out what a store owner sees. Developer-only data (internal notes, the AI navigation log, Claude usage,
+ * guard-blocked requests, summary diagnostics) is never copied, so it can't leak into a page.
+ * Locked: the findings after the first are left out entirely, not just hidden.
+ */
+export function ownerReport(r: ScanResult, opts: { unlocked: boolean }): OwnerReport {
+  const findings = opts.unlocked ? r.findings : r.findings.slice(0, 1);
+  return {
+    storeUrl: r.storeUrl,
+    host: new URL(r.storeUrl).host,
+    startedAt: r.startedAt,
+    durationMs: r.durationMs,
+    device: r.device,
+    score: r.score,
+    grade: scoreGrade(r.score),
+    blocked: r.blocked,
+    summary: r.summary,
+    steps: r.steps.map((s: StepResult) => ({ name: s.name, status: s.status, detail: s.detail, durationMs: s.durationMs, screenshot: s.screenshot })),
+    findings: findings.map((f) => ({ id: f.id, category: f.category, severity: f.severity, title: f.title, fix: f.fix, evidence: f.evidence })),
+    lockedFindings: r.findings.length - findings.length,
+    totalFindings: r.findings.length,
+    checkGroups: CHECK_GROUPS.map((g) => ({
+      title: g.title,
+      checks: r.checks.filter((c) => c.category === g.category).map((c) => ({ id: c.id, label: c.label, status: c.status, detail: c.detail })),
+    })).filter((g) => g.checks.length),
+  };
+}
+
+/**
+ * Words a store owner should never have to read. Owner-facing text (summary, steps, checks, findings) is tested
+ * against this list; technical wording goes in the `technical` fields, shown only in the developer section.
+ */
+export const JARGON: { word: string; re: RegExp }[] = [
+  { word: 'HTTP', re: /\bhttps?\b/i },
+  { word: 'robots.txt', re: /robots\.txt/i },
+  { word: 'JSON', re: /json/i },
+  { word: 'JavaScript', re: /javascript/i },
+  { word: 'GTIN', re: /\bgtin/i },
+  { word: 'LCP', re: /\blcp\b/i },
+  { word: 'median', re: /\bmedian\b/i },
+  { word: 'selector', re: /\bselectors?\b/i },
+  { word: '(s)', re: /\(s\)/i },
+];
+
+/** The banned words found in one piece of text. */
+export const jargonIn = (text: string): string[] => JARGON.filter((j) => j.re.test(text)).map((j) => j.word);
+
+/** Every piece of text the owner reads in a report. */
+export function ownerText(r: OwnerReport): string[] {
+  return [
+    r.summary,
+    ...r.steps.flatMap((s) => [s.name, s.detail]),
+    ...r.findings.flatMap((f) => [f.title, f.fix, f.evidence]),
+    ...r.checkGroups.flatMap((g) => [g.title, ...g.checks.flatMap((c) => [c.label, c.detail])]),
+  ].filter((t): t is string => Boolean(t));
+}

@@ -1,10 +1,10 @@
-import type { APIRequestContext } from 'playwright';
 import type { ShopifyJourneyContext } from '../journey/shopify.js';
 import type { CheckResult, Finding, StepResult } from '../types.js';
 import { AI_AGENTS, isAllowed, parseRobots } from './robots.js';
 
+const ROBOTS_LABEL = 'AI assistants are allowed to read your product pages';
+
 export interface CheckInput {
-  request: APIRequestContext;
   ctx: ShopifyJourneyContext;
   steps: StepResult[];
   blocked: boolean;
@@ -33,7 +33,11 @@ export function findingsFromSteps(steps: StepResult[]): Finding[] {
     .filter((s) => s.status === 'fail')
     .map((s) => {
       const p = plain[s.name] ?? { severity: 'high' as const, title: `${s.name} failed`, fix: 'Check this page manually.' };
-      return { id: `step-${s.name.toLowerCase().replace(/\s+/g, '-')}`, category: 'checkout' as const, severity: p.severity, title: p.title, fix: p.fix, evidence: `${s.name}: ${s.detail ?? ''}` };
+      return {
+        id: `step-${s.name.toLowerCase().replace(/\s+/g, '-')}`, category: 'checkout' as const, severity: p.severity, title: p.title, fix: p.fix,
+        evidence: `${s.name}: ${s.detail ?? ''}`,
+        ...(s.technical ? { technical: s.technical } : {}),
+      };
     });
 }
 
@@ -43,12 +47,14 @@ export async function runChecks(input: CheckInput): Promise<CheckOutput> {
   const { ctx } = input;
 
   // --- AI-agent readiness -------------------------------------------------
+  const blockedStep = input.steps.find((s) => s.status === 'blocked');
   checks.push({
     id: 'bot-wall',
     category: 'ai-readiness',
-    label: 'No bot wall or CAPTCHA before checkout',
+    label: 'No security check or "prove you\'re human" puzzle before checkout',
     status: input.blocked ? 'fail' : 'pass',
-    detail: input.blocked ? input.steps.find((s) => s.status === 'blocked')?.detail : undefined,
+    detail: input.blocked ? blockedStep?.detail : undefined,
+    ...(input.blocked && blockedStep?.technical ? { technical: blockedStep.technical } : {}),
   });
   if (input.blocked) {
     findings.push({
@@ -56,66 +62,81 @@ export async function runChecks(input: CheckInput): Promise<CheckOutput> {
       category: 'ai-readiness',
       severity: 'high',
       title: 'Your bot protection blocked our test shopper',
-      fix: 'AI shopping assistants such as ChatGPT and Gemini will likely be blocked too. If you want AI-driven sales, ask your security provider to allow trusted shopping agents. To keep monitoring, add StoreCanary to your allowlist.',
-      evidence: input.steps.find((s) => s.status === 'blocked')?.detail,
+      fix: 'AI shopping assistants such as ChatGPT and Gemini will likely be blocked too. If you want sales from AI assistants, ask your security provider to allow trusted shopping assistants. To keep checking your store, add StoreCanary to your allowlist.',
+      evidence: blockedStep ? `${blockedStep.name}: ${blockedStep.detail}` : undefined,
+      ...(blockedStep?.technical ? { technical: blockedStep.technical } : {}),
     });
   }
 
-  const robotsRes = await input.request.get(`${ctx.origin}/robots.txt`, { failOnStatusCode: false }).catch(() => null);
+  const robotsRes = await ctx.get(`${ctx.origin}/robots.txt`).catch(() => null);
   if (robotsRes?.ok()) {
     const groups = parseRobots(await robotsRes.text());
     const productPath = ctx.productUrl ? new URL(ctx.productUrl).pathname : '/products/';
     const blockedAgents = AI_AGENTS.filter((a) => !isAllowed(groups, a.ua, productPath));
+    const names = blockedAgents.map((a) => a.name).join(', ');
+    const technical = `robots.txt rules for ${productPath}${blockedAgents.length ? `: disallowed for ${blockedAgents.map((a) => a.ua).join(', ')} (Shopify: edit robots.txt.liquid)` : ''}`;
     checks.push({
       id: 'robots-ai',
       category: 'ai-readiness',
-      label: 'robots.txt lets AI assistants read product pages',
+      label: ROBOTS_LABEL,
       status: blockedAgents.length ? 'fail' : 'pass',
-      detail: blockedAgents.length ? `Blocked: ${blockedAgents.map((a) => a.name).join(', ')}` : `All ${AI_AGENTS.length} AI agents allowed`,
+      detail: blockedAgents.length ? `Not allowed: ${names}` : `All ${AI_AGENTS.length} AI assistants we check are allowed`,
+      technical,
     });
     if (blockedAgents.length) {
+      const n = blockedAgents.length;
       findings.push({
         id: 'robots-ai',
         category: 'ai-readiness',
-        severity: blockedAgents.length >= 3 ? 'high' : 'medium',
-        title: `Your robots.txt blocks ${blockedAgents.length} AI shopping assistant(s)`,
-        fix: `These assistants cannot read your product pages: ${blockedAgents.map((a) => a.name).join(', ')}. If you want them to recommend your products, edit robots.txt.liquid in your theme to allow them.`,
-        evidence: `robots.txt rules for ${productPath}`,
+        severity: n >= 3 ? 'high' : 'medium',
+        title: `Your store tells ${n} AI shopping assistant${n === 1 ? '' : 's'} not to read your products`,
+        fix: `${n === 1 ? 'This assistant is' : 'These assistants are'} not allowed to read your product pages: ${names}. If you want them to recommend your products, ask your developer or theme provider to allow these assistants.`,
+        evidence: "Your store's instructions for AI assistants, checked for your product pages",
+        technical,
       });
     }
   } else {
-    checks.push({ id: 'robots-ai', category: 'ai-readiness', label: 'robots.txt lets AI assistants read product pages', status: 'skipped', detail: 'No robots.txt found' });
+    checks.push({
+      id: 'robots-ai', category: 'ai-readiness', label: ROBOTS_LABEL, status: 'skipped',
+      detail: "Your store doesn't publish instructions for AI assistants, so we couldn't check this",
+      technical: robotsRes ? `robots.txt returned HTTP ${robotsRes.status()}` : 'robots.txt could not be fetched',
+    });
   }
 
   if (ctx.productHtml) {
     const product = extractProductJsonLd(ctx.productHtml);
     const offers = product ? ([] as any[]).concat(product.offers ?? [])[0] : undefined;
-    const missing: string[] = [];
-    if (!product) missing.push('Product structured data');
-    else {
-      if (!product.name) missing.push('name');
-      if (!offers?.price && !offers?.lowPrice) missing.push('price');
-      if (!offers?.priceCurrency) missing.push('currency');
-      if (!offers?.availability) missing.push('availability');
-      if (!product.gtin && !product.gtin13 && !product.gtin12 && !product.sku && !offers?.sku) missing.push('GTIN or SKU');
+    // [owner wording, technical field name]
+    const missing: [string, string][] = [];
+    if (product) {
+      if (!product.name) missing.push(['name', 'name']);
+      if (!offers?.price && !offers?.lowPrice) missing.push(['price', 'offers.price']);
+      if (!offers?.priceCurrency) missing.push(['currency', 'offers.priceCurrency']);
+      if (!offers?.availability) missing.push(['stock', 'offers.availability']);
+      if (!product.gtin && !product.gtin13 && !product.gtin12 && !product.sku && !offers?.sku) missing.push(['barcode or product code', 'gtin/sku']);
     }
+    const ok = product && !missing.length;
+    const owner = missing.map((m) => m[0]).join(', ');
+    const technical = product ? `Product JSON-LD${missing.length ? `, missing: ${missing.map((m) => m[1]).join(', ')}` : ' complete'}` : 'No Product JSON-LD on the product page';
     checks.push({
       id: 'jsonld',
       category: 'ai-readiness',
-      label: 'Product data machines can read (name, price, currency, stock, GTIN/SKU)',
-      status: missing.length ? 'fail' : 'pass',
-      detail: missing.length ? `Missing: ${missing.join(', ')}` : 'Complete',
+      label: 'Your product details are readable by AI assistants (name, price, stock, barcode)',
+      status: ok ? 'pass' : 'fail',
+      detail: ok ? 'All there' : product ? `Missing: ${owner}` : 'None of your product details are readable',
+      technical,
     });
-    if (missing.length) {
+    if (!ok) {
       findings.push({
         id: 'jsonld',
         category: 'ai-readiness',
         severity: product ? 'medium' : 'high',
-        title: product ? 'Your product data is incomplete for AI assistants' : 'AI assistants cannot read your product details',
+        title: product ? 'Some product details are missing for AI assistants' : 'AI assistants cannot read your product details',
         fix: product
-          ? `Your product pages are missing: ${missing.join(', ')}. AI assistants compare these fields when they pick a shop. Most Shopify themes add them automatically; check your theme is up to date and that products have barcodes (GTIN) or SKUs.`
-          : 'Your product pages have no structured product data, so AI assistants have to guess your price and stock. Update to a current Shopify theme or add Product structured data.',
-        evidence: 'Product page JSON-LD',
+          ? `Your product pages are missing: ${owner}. AI assistants compare these details when they pick a shop. Most Shopify themes add them automatically, so check your theme is up to date and that your products have barcodes or product codes.`
+          : 'AI assistants have to guess your price and stock, because your product pages don\'t list them in a form they can read. Update to a current Shopify theme, or ask your developer to add product details for AI assistants.',
+        evidence: 'Checked on your product page',
+        technical,
       });
     }
   }
@@ -126,16 +147,20 @@ export async function runChecks(input: CheckInput): Promise<CheckOutput> {
   if (lcp !== undefined) {
     const status = lcp > 2500 ? 'fail' : 'pass';
     const samples = input.metrics.lcpSamplesMs ?? [lcp];
-    const loads = samples.length > 1 ? `median of ${samples.length} loads: ${samples.map((s) => `${(s / 1000).toFixed(1)}s`).join(', ')}` : '1 load';
-    checks.push({ id: 'lcp', category: 'speed-trust', label: `Home page main content loads quickly (${input.device})`, status, detail: `${(lcp / 1000).toFixed(1)}s, ${loads} (good is under 2.5s)` });
+    const secs = (lcp / 1000).toFixed(1);
+    const technical = `LCP ${secs}s, ${samples.length > 1 ? `median of ${samples.length} loads: ${samples.map((s) => `${(s / 1000).toFixed(1)}s`).join(', ')}` : '1 load'} (${input.device})`;
+    const timed = samples.length > 1 ? `We loaded your home page ${samples.length} times and used the middle result` : 'We loaded your home page once';
+    const device = input.device === 'mobile' ? 'on a phone' : 'on a computer';
+    checks.push({ id: 'lcp', category: 'speed-trust', label: `Your home page shows its main content quickly (${device})`, status, detail: `Loads in ${secs} seconds (good is under 2.5)`, technical });
     if (status === 'fail') {
       findings.push({
         id: 'lcp',
         category: 'speed-trust',
         severity: lcp > 4000 ? 'high' : 'medium',
-        title: `Your home page takes ${(lcp / 1000).toFixed(1)}s to show its main content`,
-        fix: 'Slow pages lose shoppers before they see a product. Compress your hero image, remove apps you no longer use, and avoid auto-playing videos at the top of the page.',
-        evidence: `Time to show the main content of the home page (${loads})`,
+        title: `Your home page takes ${secs} seconds to show its main content`,
+        fix: 'Slow pages lose shoppers before they see a product. Compress the large image at the top of your home page, remove apps you no longer use, and avoid videos that play by themselves at the top of the page.',
+        evidence: `${timed}. Good is under 2.5 seconds.`,
+        technical,
       });
     }
   }
@@ -187,18 +212,23 @@ export async function runChecks(input: CheckInput): Promise<CheckOutput> {
     }
   }
 
-  if (ctx.consoleErrors.length) {
-    checks.push({ id: 'console', category: 'speed-trust', label: 'No JavaScript errors during the journey', status: 'fail', detail: `${ctx.consoleErrors.length} error(s), first: ${ctx.consoleErrors[0].slice(0, 120)}` });
+  const CONSOLE_LABEL = 'No hidden page errors while shopping';
+  const nErr = ctx.consoleErrors.length;
+  if (nErr) {
+    const errors = `${nErr} hidden page error${nErr === 1 ? '' : 's'}`;
+    const technical = `JavaScript console errors: ${ctx.consoleErrors.slice(0, 3).map((e) => e.slice(0, 200)).join(' | ')}`;
+    checks.push({ id: 'console', category: 'speed-trust', label: CONSOLE_LABEL, status: 'fail', detail: `We saw ${errors}`, technical });
     findings.push({
       id: 'console',
       category: 'speed-trust',
       severity: 'low',
-      title: `${ctx.consoleErrors.length} script error(s) while shopping`,
-      fix: 'Errors like these often come from apps or theme edits and can break buttons on some devices. Share the details with your developer.',
-      evidence: ctx.consoleErrors.slice(0, 3).join(' | '),
+      title: `${errors} while shopping`,
+      fix: 'Shoppers don\'t see these errors, but they often come from apps or theme edits and can break buttons on some devices. Ask your developer to look into them.',
+      evidence: 'Seen while our test shopper went from your home page to checkout',
+      technical,
     });
   } else {
-    checks.push({ id: 'console', category: 'speed-trust', label: 'No JavaScript errors during the journey', status: 'pass' });
+    checks.push({ id: 'console', category: 'speed-trust', label: CONSOLE_LABEL, status: 'pass' });
   }
 
   return { checks, findings };

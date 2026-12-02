@@ -1,4 +1,5 @@
 import type { SummaryClient } from './report/summary.js';
+import type { UnsafeReason, UrlGuard } from './guard/url-guard.js';
 
 /** Every step and check ends in exactly one of these. "blocked" is never reported as a broken store. */
 export type Status = 'pass' | 'fail' | 'blocked' | 'skipped';
@@ -16,6 +17,8 @@ export interface StepResult {
   detail?: string;
   /** Developer-only (e.g. "found with AI assistance"). Never shown to owners or sent to the summary. */
   internalNote?: string;
+  /** Developer-only: the technical reason behind detail (e.g. an HTTP status). Shown only in Technical details. */
+  technical?: string;
   screenshot?: string;
 }
 
@@ -28,6 +31,8 @@ export interface Finding {
   fix: string;
   /** Which journey step or check produced it, so the owner can verify it. */
   evidence?: string;
+  /** Developer-only: the technical evidence (file names, raw errors). Shown only in Technical details. */
+  technical?: string;
 }
 
 export interface CheckResult {
@@ -36,6 +41,8 @@ export interface CheckResult {
   label: string;
   status: Status;
   detail?: string;
+  /** Developer-only, shown only in Technical details. */
+  technical?: string;
 }
 
 export interface ScanResult {
@@ -62,6 +69,8 @@ export interface ScanResult {
   summaryFallbackReason?: 'ai-disabled' | 'not-needed' | 'no-api-key' | 'api-error' | 'empty-response' | 'truncated' | 'too-long';
   /** For a too-long Claude reply: its word and sentence counts only (the text is never kept). */
   summaryRejected?: { words: number; sentences: number };
+  /** Requests the URL guard refused without stopping the scan. Present only when a guard was used. Developer-only. */
+  blockedRequests?: BlockedRequest[];
 }
 
 export interface ScanOptions {
@@ -87,6 +96,27 @@ export interface ScanOptions {
   summaryClient?: SummaryClient;
   /** Replaces the Claude API call; used by tests. */
   aiPlanner?: AiPlanner;
+  /**
+   * Checks every address the browser and scanner visit; the store host is pinned to the address it approved.
+   * A refused address for the store itself (or a page the browser is sent to) stops the scan with UnsafeUrlError.
+   * Off when absent (the CLI); the web app always sets it.
+   */
+  urlGuard?: UrlGuard;
+  /** Called as each journey step starts and finishes, for live progress. */
+  onProgress?: (e: ScanProgress) => void;
+}
+
+export interface ScanProgress {
+  step: string;
+  status: Status | 'running';
+  /** Owner-facing detail, once the step has finished. */
+  detail?: string;
+}
+
+/** A request the URL guard refused that did not stop the scan (e.g. an image on a private address). */
+export interface BlockedRequest {
+  url: string;
+  reason: UnsafeReason;
 }
 
 // --- Claude-assisted navigation -------------------------------------------------------------

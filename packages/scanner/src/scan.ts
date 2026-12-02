@@ -6,6 +6,9 @@ import { findingsFromSteps, runChecks } from './checks/index.js';
 import { isShopify, runShopifyJourney, type ShopifyJourneyContext } from './journey/shopify.js';
 import { AiNavigator, claudePlanner } from './journey/ai-nav.js';
 import { StepRunner } from './journey/runner.js';
+import { browserGet } from './journey/store-get.js';
+import { BrowserGuard } from './guard/browser-guard.js';
+import { UnsafeUrlError } from './guard/url-guard.js';
 import { renderHtml } from './report/html.js';
 import { score, sortFindings } from './report/score.js';
 import { writeSummary } from './report/summary.js';
@@ -17,9 +20,30 @@ const LCP_SETTLE_MS = 1_000;
 export async function scan(opts: ScanOptions): Promise<ScanResult> {
   const started = Date.now();
   const origin = new URL(opts.storeUrl).origin;
-  await mkdir(opts.outDir, { recursive: true });
+  // Safety first: refuse an unsafe store address before any browser starts, then route all browser traffic
+  // through the guard (see guard/browser-guard.ts).
+  const guard = opts.urlGuard ? await BrowserGuard.start(opts.urlGuard, await opts.urlGuard.check(opts.storeUrl)) : undefined;
+  try {
+    return await runScan(opts, started, origin, guard);
+  } finally {
+    await guard?.close();
+  }
+}
 
-  const browser = await chromium.launch({ headless: opts.headless });
+async function runScan(opts: ScanOptions, started: number, origin: string, guard: BrowserGuard | undefined): Promise<ScanResult> {
+  await mkdir(opts.outDir, { recursive: true });
+  const launch = () => chromium.launch({ headless: opts.headless, ...guard?.launchOptions() });
+  const browser = await launch();
+  try {
+    return await journeyAndReport(opts, started, origin, guard, browser, launch);
+  } finally {
+    await browser.close().catch(() => undefined);
+  }
+}
+
+async function journeyAndReport(
+  opts: ScanOptions, started: number, origin: string, guard: BrowserGuard | undefined, browser: Browser, launch: () => Promise<Browser>,
+): Promise<ScanResult> {
   const base: BrowserContextOptions = opts.device === 'mobile' ? { ...devices['iPhone 13'] } : { viewport: { width: 1366, height: 900 } };
   const defaultUa = base.userAgent ?? (await browser.newPage().then(async (p) => { const ua = await p.evaluate(() => navigator.userAgent); await p.close(); return ua; }));
   /** Every browser context identifies itself the same way and records Largest Contentful Paint. */
@@ -32,6 +56,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
       locale: 'en-GB',
     });
     c.setDefaultTimeout(15_000);
+    guard?.watch(c);
     await c.addInitScript(() => {
       (window as any).__lcp = 0;
       try {
@@ -50,7 +75,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   const context = await newContext();
 
   const page = await context.newPage();
-  const ctx: ShopifyJourneyContext = { origin, consoleErrors: [] };
+  const ctx: ShopifyJourneyContext = { origin, consoleErrors: [], get: browserGet(context) };
   page.on('console', (m) => {
     // "Failed to load resource" is the browser echoing an HTTP status we already handle; not a script bug.
     if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) ctx.consoleErrors.push(m.text());
@@ -78,7 +103,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     const lcp = await readLcp(page);
     if (lcp > 0) lcpSamples.push(lcp);
     if (await isShopify(page)) platform = 'shopify';
-  });
+  }, opts.onProgress);
 
   // Claude-assisted navigation: opt-in, and only ever sent when an API key (or a test planner) exists.
   const ai = opts.aiNav ? new AiNavigator(page, origin, opts.aiPlanner ?? (process.env.ANTHROPIC_API_KEY ? claudePlanner() : undefined)) : undefined;
@@ -88,9 +113,15 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     timer = setTimeout(() => reject(new Error(`Scan exceeded its ${opts.timeoutMs / 1000}s time budget`)), opts.timeoutMs);
   });
   try {
-    await Promise.race([runShopifyJourney(page, runner, ctx, { searchTerm: opts.searchTerm, ai, elementTimeoutMs: opts.elementTimeoutMs }), deadline]);
+    await Promise.race([runShopifyJourney(page, runner, ctx, { searchTerm: opts.searchTerm, ai, elementTimeoutMs: opts.elementTimeoutMs }), deadline, ...(guard ? [guard.stopped] : [])]);
   } catch (err) {
-    runner.steps.push({ name: 'Scan', status: 'fail', durationMs: Date.now() - started, detail: (err as Error).message });
+    if (err instanceof UnsafeUrlError) throw err; // the store sent us somewhere we don't go: no report
+
+    runner.steps.push({
+      name: 'Scan', status: 'fail', durationMs: Date.now() - started,
+      detail: /time budget/.test((err as Error).message) ? 'Our check ran out of time before it reached checkout' : 'Our check stopped before it reached checkout',
+      technical: (err as Error).message,
+    });
   } finally {
     clearTimeout(timer);
   }
@@ -102,7 +133,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
   const wanted = opts.lcpSamples ?? 3;
   if (lcpSamples.length && runner.stepPassed('Home page')) {
     while (lcpSamples.length < wanted && Date.now() - started < opts.timeoutMs - 25_000) {
-      const coldBrowser = await chromium.launch({ headless: opts.headless });
+      const coldBrowser = await launch();
       const c = await newContext(coldBrowser);
       try {
         const p = await c.newPage();
@@ -123,7 +154,9 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     metrics.lcpSamplesMs = lcpSamples;
   }
 
-  const { checks, findings: checkFindings } = await runChecks({ request: context.request, ctx, steps: runner.steps, blocked: runner.blocked, metrics, device: opts.device });
+  guard?.throwIfStopped();
+  const { checks, findings: checkFindings } = await runChecks({ ctx, steps: runner.steps, blocked: runner.blocked, metrics, device: opts.device });
+  guard?.throwIfStopped();
   await browser.close();
 
   const findings = sortFindings([...findingsFromSteps(runner.steps), ...checkFindings]);
@@ -140,6 +173,7 @@ export async function scan(opts: ScanOptions): Promise<ScanResult> {
     ...(ai ? { aiNavigation: ai.entries } : {}),
     score: score(findings),
     blocked: runner.blocked,
+    ...(guard ? { blockedRequests: guard.blocked } : {}),
   };
   const { usage: summaryUsage, ...summary } = await writeSummary(partial, { noAi: opts.noAi, client: opts.summaryClient });
 

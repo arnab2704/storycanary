@@ -4,15 +4,49 @@ Checks whether a customer, and an AI shopping assistant, can buy from an online 
 
 | Folder | What it is |
 | --- | --- |
-| [`packages/scanner`](packages/scanner/README.md) | The scanner: CLI, journey, checks, report. |
+| [`packages/scanner`](packages/scanner/README.md) | The scanner: CLI, journey, checks, report, URL guard, scan worker. |
+| `apps/web` | The free-check website (Next.js), local only for now. |
+
+## Setup
 
 ```bash
 npm install
 npx playwright install chromium
-npm test             # every workspace
-npm run typecheck
-npm run scan -- http://127.0.0.1:4010     # the scanner CLI, from the repo root
-npm run smoke -- healthy                  # mock store + scan in one command
 ```
 
-Put `ANTHROPIC_API_KEY` in a `.env` at the repo root; the scanner finds it from any folder inside the repo.
+Put settings in a `.env` at the repo root. The scanner and the web app both read it:
+
+```
+ANTHROPIC_API_KEY=...      # optional: Claude writes the report summary (template otherwise)
+DEV_ALLOW_LOCAL=1          # local development only: lets the web app scan the mock stores on 127.0.0.1
+```
+
+## Run the website locally
+
+```bash
+npm run dev          # http://localhost:3000
+npm run dev:mock     # in another terminal: mock stores on http://127.0.0.1:4010 (healthy)
+                     # and http://127.0.0.1:4011 (broken add to cart)
+```
+
+Paste a mock store address into the form, tick the box and press **Scan my store**. You'll see the steps update live, then the report at `/r/<id>`. Other mock stores: `npm run dev:mock -- several-problems=4012 checkout-captcha=4013`.
+
+- **Limits.** Each visitor IP gets 5 scans a day, and each store 1 scan a day. `DEV_ALLOW_LOCAL=1` lifts the per-store limit for `127.0.0.1` only. If you hit the per-visitor limit while developing, run `npm run db:reset` (stop `npm run dev` first).
+- **Where things are kept.** The database and reports go in `data/`, which is gitignored. `npm run db:prune` removes IP addresses older than `STORECANARY_RETENTION_DAYS` (default 90).
+- **Free scans never use `--ai-nav`.** At most 2 scans run at once; the rest wait in a queue.
+- **Safety.** [SECURITY.md](SECURITY.md) explains how scans are kept away from private and internal addresses.
+
+## Tests
+
+```bash
+npm test             # scanner tests, web unit tests, web end-to-end tests (mock stores only)
+npm run typecheck
+npm run screenshots -w @storecanary/web   # the four pages on a phone and a computer → reports/web-screenshots/
+```
+
+## Scanner CLI
+
+```bash
+npm run scan -- http://127.0.0.1:4010     # from the repo root
+npm run smoke -- healthy                  # mock store + scan in one command
+```

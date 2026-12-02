@@ -17,6 +17,13 @@ AI shopper that checks whether customers **and AI shopping agents** can buy from
 - `src/checks/` — AI-readiness (robots.txt, product structured data, bot wall) and speed/trust checks.
 - `src/report/` — scoring (critical issue caps score at 40), HTML/JSON report, Claude summary with template fallback.
 - `test/mock-store/` — fake Shopify store; one mode per real-world problem. Never test against real stores in CI.
+- `src/guard/` — URL guard and the per-scan proxy every browser request goes through (see SECURITY.md).
+- `src/worker.ts` — one web scan per process (job on stdin, events on stdout); never uses `--ai-nav`.
+
+## Layout (web: `apps/web/`)
+- `lib/scans.ts` — consent, URL safety, rate limits, queue, email gate. `lib/store.ts` — SQLite (`node:sqlite`) behind `ScanStore`/`LeadStore`. `lib/queue.ts` — `JobQueue`, max 2 running.
+- Owner pages render `ownerReport()` from the scanner, built on the server; developer-only data never reaches the browser.
+- `test/` unit tests, `e2e/` browser tests against `next dev` on port 3100 with a temporary data folder.
 
 ## Conventions
 - TypeScript, ESM, Node 22, Playwright. `npm test` must pass and `npm run typecheck` must be clean before any commit.

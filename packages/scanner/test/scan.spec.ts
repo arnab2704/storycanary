@@ -16,6 +16,7 @@ async function scanMode(mode: MockMode, device: 'mobile' | 'desktop' = 'mobile',
   }
 }
 
+const DISABLED = 'The "Add to cart" button can\'t be pressed (the product may be sold out, or a size or colour must be chosen first)';
 const status = (r: ScanResult, step: string) => r.steps.find((s) => s.name === step)?.status;
 const ids = (r: ScanResult) => r.findings.map((f) => f.id);
 
@@ -196,7 +197,7 @@ test('--ai-nav: a store label that tries to instruct the AI cannot push it outsi
 test('product with a size picker: without --ai-nav fails as today', async () => {
   const r = await scanMode('variant-required');
   expect(status(r, 'Product page')).toBe('fail');
-  expect(r.steps.find((s) => s.name === 'Product page')?.detail).toBe('"Add to cart" button is disabled (product may be sold out)');
+  expect(r.steps.find((s) => s.name === 'Product page')?.detail).toBe(DISABLED);
 });
 
 test('product with a size picker: --ai-nav selects an available size and the journey passes', async () => {
@@ -235,16 +236,19 @@ test('no owner-facing text mentions AI assistance; the developer section of the 
   expect(tag).not.toMatch(/\bopen\b/); // collapsed by default
 });
 
-test('the technical details section is left out when there is nothing to show', async () => {
+test('without --ai-nav the technical details hold only what we measured (no AI log, no internal notes)', async () => {
   await scanMode('healthy');
   const html = await readFile(test.info().outputPath('report', 'report.html'), 'utf8');
-  expect(html).not.toContain('technical-details');
+  const tech = html.slice(html.indexOf('id="technical-details"'));
+  expect(tech).toContain('What we measured');
+  expect(tech).not.toContain('AI navigation log');
+  expect(tech).not.toContain('Internal notes');
 });
 
 test('product with a drop-down size picker: without --ai-nav fails as today', async () => {
   const r = await scanMode('variant-select');
   expect(status(r, 'Product page')).toBe('fail');
-  expect(r.steps.find((s) => s.name === 'Product page')?.detail).toBe('"Add to cart" button is disabled (product may be sold out)');
+  expect(r.steps.find((s) => s.name === 'Product page')?.detail).toBe(DISABLED);
 });
 
 test('product with a drop-down size picker: --ai-nav chooses an available option and the journey passes', async () => {
@@ -270,4 +274,12 @@ test('usage: adds up --ai-nav calls and the summary call for the whole scan', as
   expect(r.findings.map((f) => f.id)).toEqual(['step-search']);
   expect(r.summarySource).toBe('claude');
   expect(r.usage).toEqual({ calls: 4, inputTokens: 3 * 1000 + 700, outputTokens: 3 * 40 + 50 });
+});
+
+test('several problems at once: checkout still works, and each problem is its own finding', async () => {
+  const r = await scanMode('several-problems');
+  expect(status(r, 'Checkout')).toBe('pass');
+  const single = await Promise.all((['robots-blocks-ai', 'no-structured-data', 'no-trust-links'] as const).map((m) => scanMode(m)));
+  expect(ids(r).sort()).toEqual([...new Set(single.flatMap(ids))].sort());
+  expect(r.findings.length).toBeGreaterThanOrEqual(3);
 });

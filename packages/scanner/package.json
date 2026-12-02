@@ -1,6 +1,13 @@
 {
   "name": "@storecanary/scanner",
   "version": "0.3.0",
+  "exports": {
+    "./view": "./src/report/view.ts",
+    "./types": "./src/types.ts",
+    "./guard": "./src/guard/url-guard.ts",
+    "./worker-protocol": "./src/worker-protocol.ts",
+    "./mock-store": "./test/mock-store/server.ts"
+  },
   "description": "AI shopper that checks whether customers and AI agents can buy from an online store",
   "scripts": {
     "scan": "tsx src/cli.ts",
