@@ -20,12 +20,16 @@ export const config = {
   scannerDir: process.env.STORECANARY_SCANNER_DIR ?? path.join(REPO_ROOT, 'packages', 'scanner'),
   /** IP addresses (visitor, consent and lead) are removed after this many days by `npm run db:prune`. */
   retentionDays: Number(process.env.STORECANARY_RETENTION_DAYS ?? 90),
+  /** Reports, screenshots and report emails are deleted after this many days (12 months) by `npm run db:prune`. */
+  recordRetentionDays: Number(process.env.STORECANARY_RECORD_RETENTION_DAYS ?? 365),
   maxConcurrentScans: 2,
 };
 
 /** Versioned wording: each record stores the version the person agreed to or was shown. */
-export const CONSENT_VERSION = 'consent-v1';
-export const CONSENT_TEXT = "I own this store or have the owner's permission to test it";
+/** consent-v1 had no Terms; consent-v2 adds "and I agree to the Terms" (linked to /terms). */
+export const CONSENT_VERSION = 'consent-v2';
+export const CONSENT_TEXT = "I own this store or have the owner's permission to test it, and I agree to the Terms";
+export const CONSENT_MISSING = "Please tick the box to confirm you own this store or have the owner's permission to test it, and that you agree to the Terms.";
 /**
  * One privacy line under the report's email form, covering the report email and the daily-checks tick-box.
  * Stored with each report email, waitlist sign-up and "not for me" answer.

@@ -1,4 +1,4 @@
-import { CONSENT_TEXT } from '@/lib/config';
+import { CONSENT_MISSING, CONSENT_TEXT } from '@/lib/config';
 import { ScanForm } from './scan-form';
 
 export default function Home() {
@@ -7,7 +7,7 @@ export default function Home() {
       <section className="hero">
         <h1>Can customers — and AI shopping assistants — buy from your store?</h1>
         <p className="lede">We shop your store like a real customer, from the home page to checkout, and tell you in plain English what is stopping sales. It takes about a minute.</p>
-        <ScanForm consentText={CONSENT_TEXT} />
+        <ScanForm consentText={CONSENT_TEXT} consentMissing={CONSENT_MISSING} />
       </section>
 
       <div className="two-col">

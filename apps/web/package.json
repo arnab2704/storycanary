@@ -9,6 +9,7 @@
     "db:reset": "tsx scripts/db-reset.ts",
     "db:prune": "tsx scripts/db-prune.ts",
     "stats": "tsx scripts/stats.ts",
+    "delete-data": "tsx scripts/delete-data.ts",
     "test": "playwright test && playwright test -c playwright.e2e.config.ts --grep-invert @screenshots",
     "typecheck": "tsc --noEmit",
     "screenshots": "playwright test -c playwright.e2e.config.ts --grep @screenshots"

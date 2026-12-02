@@ -32,7 +32,11 @@ npm run dev:mock     # in another terminal: mock stores on http://127.0.0.1:4010
 Paste a mock store address into the form, tick the box and press **Scan my store**. You'll see the steps update live, then the report at `/r/<id>`. Other mock stores: `npm run dev:mock -- several-problems=4012 checkout-captcha=4013`.
 
 - **Limits.** Each visitor IP gets 5 scans a day, and each store 1 scan a day. `DEV_ALLOW_LOCAL=1` lifts the per-store limit for `127.0.0.1` only. If you hit the per-visitor limit while developing, run `npm run db:reset` (stop `npm run dev` first).
-- **Where things are kept.** The database and reports go in `data/`, which is gitignored. `npm run db:prune` removes IP addresses older than `STORECANARY_RETENTION_DAYS` (default 90).
+- **Where things are kept.** The database and reports go in `data/`, which is gitignored. Run `npm run db:prune` daily:
+  - after `STORECANARY_RETENTION_DAYS` (default 90) it removes IP addresses, and unlinks "not for me" answers from their scan and from any email address;
+  - after `STORECANARY_RECORD_RETENTION_DAYS` (default 365) it deletes reports, screenshots and report emails.
+- **Deletion requests.** `npm run delete-data -- someone@example.com` removes every record for that email address and prints what it deleted.
+- **Legal pages.** `/privacy` and `/terms` show `apps/web/content/privacy.md` and `apps/web/content/terms.md`. Edit those files; the pages update without a code change.
 - **Email form and daily-checks waitlist.** The report has one email form. Ticking "Also check my store every day" also adds a waitlist sign-up, stored apart from report emails; "Not for me" records an optional reason. `npm run stats` prints scans, report emails, sign-ups and "not for me" answers with their reasons. No emails are sent yet.
 - **Free scans never use `--ai-nav`.** At most 2 scans run at once; the rest wait in a queue.
 - **Safety.** [SECURITY.md](SECURITY.md) explains how scans are kept away from private and internal addresses.

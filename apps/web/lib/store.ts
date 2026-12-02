@@ -30,6 +30,8 @@ export interface ScanRecord {
   score?: number;
   /** Owner-facing message for unsafe/error. */
   message?: string;
+  /** Set when the report folder (report and screenshots) was deleted by retention. */
+  reportDeletedAt?: number;
 }
 
 export interface NewScan {
@@ -88,7 +90,8 @@ export interface WaitlistSignup {
 
 /** A "Not for me" answer; the reason is optional free text. */
 export interface WaitlistDecline {
-  scanId: string;
+  /** Removed by retention or a deletion request, so the answer can't be linked back to a person. */
+  scanId?: string;
   reason?: string;
   ip?: string;
   noticeVersion: string;
@@ -164,7 +167,7 @@ CREATE TABLE IF NOT EXISTS waitlist (
 );
 CREATE TABLE IF NOT EXISTS waitlist_declines (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  scan_id TEXT NOT NULL UNIQUE REFERENCES scans(id),
+  scan_id TEXT UNIQUE REFERENCES scans(id),
   reason TEXT,
   ip TEXT,
   notice_version TEXT NOT NULL,
@@ -191,7 +194,35 @@ const toScan = (r: Row): ScanRecord => ({
   progress: JSON.parse(r.progress as string),
   score: (r.score as number | null) ?? undefined,
   message: (r.message as string | null) ?? undefined,
+  reportDeletedAt: (r.report_deleted_at as number | null) ?? undefined,
 });
+
+/** Email addresses written into free text ("not for me" answers). */
+const EMAIL_IN_TEXT = /[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[^\s@<>()"',;:]+/g;
+const scrubEmails = (text: string) => text.replace(EMAIL_IN_TEXT, '[email removed]');
+
+/** Replaces every occurrence of a lower-case needle, whatever its capitalisation in the text. */
+function replaceIgnoringCase(text: string, needle: string, by: string): string {
+  let out = '';
+  let from = 0;
+  const lower = text.toLowerCase();
+  for (let i = lower.indexOf(needle); i >= 0; i = lower.indexOf(needle, from)) {
+    out += text.slice(from, i) + by;
+    from = i + needle.length;
+  }
+  return out + text.slice(from);
+}
+
+export interface DeletionResult {
+  reportEmails: number;
+  waitlistSignups: number;
+  /** Scans whose visitor and consent IP addresses were removed, because a deleted email was given on them. */
+  scansWithIpRemoved: string[];
+  /** "Not for me" answers on those scans, kept but no longer linked to the scan or an IP address. */
+  declinesUnlinked: number;
+  /** Other "not for me" answers that mentioned the email address in their text. */
+  emailRemovedFromAnswers: number;
+}
 
 export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
   readonly db: DatabaseSyncType;
@@ -203,6 +234,7 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     this.db.exec(SCHEMA);
+    this.migrate();
   }
 
   create(s: NewScan): ScanRecord {
@@ -287,7 +319,7 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
          ON CONFLICT (scan_id) DO UPDATE SET reason = excluded.reason, ip = excluded.ip, notice_version = excluded.notice_version,
            offer_version = excluded.offer_version, created_at = excluded.created_at`,
       )
-      .run(d.scanId, d.reason ?? null, d.ip ?? null, d.noticeVersion, d.offerVersion, d.createdAt);
+      .run(d.scanId ?? null, d.reason ?? null, d.ip ?? null, d.noticeVersion, d.offerVersion, d.createdAt);
   }
 
   waitlist(): WaitlistSignup[] {
@@ -303,13 +335,90 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
 
   declines(): WaitlistDecline[] {
     return (this.db.prepare('SELECT * FROM waitlist_declines ORDER BY id').all() as Row[]).map((r) => ({
-      scanId: r.scan_id as string,
+      scanId: (r.scan_id as string | null) ?? undefined,
       reason: (r.reason as string | null) ?? undefined,
       ip: (r.ip as string | null) ?? undefined,
       noticeVersion: r.notice_version as string,
       offerVersion: r.offer_version as string,
       createdAt: r.created_at as number,
     }));
+  }
+
+  /** Upgrades a database made by an earlier version. Safe to run every time. */
+  private migrate(): void {
+    const cols = (t: string) => this.db.prepare(`PRAGMA table_info(${t})`).all() as { name: string; notnull: number }[];
+    if (!cols('scans').some((c) => c.name === 'report_deleted_at')) this.db.exec('ALTER TABLE scans ADD COLUMN report_deleted_at INTEGER');
+    // "Not for me" answers can now outlive their link to a scan: scan_id must allow NULL.
+    if (cols('waitlist_declines').find((c) => c.name === 'scan_id')?.notnull) {
+      this.db.exec(`BEGIN;
+        CREATE TABLE waitlist_declines_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, scan_id TEXT UNIQUE REFERENCES scans(id), reason TEXT, ip TEXT,
+          notice_version TEXT NOT NULL, offer_version TEXT NOT NULL, created_at INTEGER NOT NULL);
+        INSERT INTO waitlist_declines_new (id, scan_id, reason, ip, notice_version, offer_version, created_at)
+          SELECT id, scan_id, reason, ip, notice_version, offer_version, created_at FROM waitlist_declines;
+        DROP TABLE waitlist_declines;
+        ALTER TABLE waitlist_declines_new RENAME TO waitlist_declines;
+        COMMIT;`);
+    }
+  }
+
+  /** Finished scans created before a time whose report folder is still there, oldest first. */
+  reportsBefore(cutoff: number): string[] {
+    return (this.db.prepare('SELECT id FROM scans WHERE created_at < ? AND report_deleted_at IS NULL ORDER BY created_at').all(cutoff) as { id: string }[]).map((r) => r.id);
+  }
+
+  markReportDeleted(id: string, at: number): void {
+    this.db.prepare('UPDATE scans SET report_deleted_at = ? WHERE id = ?').run(at, id);
+  }
+
+  /** Retention: deletes report emails (leads) recorded before a time. */
+  deleteLeadsBefore(cutoff: number): number {
+    return Number(this.db.prepare('DELETE FROM leads WHERE created_at < ?').run(cutoff).changes);
+  }
+
+  /**
+   * Keeps "not for me" answers recorded before a time, but removes what links them to a person:
+   * the scan (and through it, report emails), the IP address, and any email address written in the answer.
+   */
+  unlinkDeclinesBefore(cutoff: number): number {
+    const rows = this.db.prepare('SELECT id, reason FROM waitlist_declines WHERE created_at < ? AND (scan_id IS NOT NULL OR ip IS NOT NULL OR reason LIKE ?)').all(cutoff, '%@%') as { id: number; reason: string | null }[];
+    const update = this.db.prepare('UPDATE waitlist_declines SET scan_id = NULL, ip = NULL, reason = ? WHERE id = ?');
+    for (const r of rows) update.run(r.reason === null ? null : scrubEmails(r.reason), r.id);
+    return rows.length;
+  }
+
+  /**
+   * A deletion request: removes every report email and waitlist sign-up for this address (any capitalisation),
+   * the IP addresses of the scans it was given on, the link between those scans and their "not for me" answers,
+   * and the address wherever it was written in an answer. Store reports themselves are kept.
+   */
+  deleteByEmail(emailInput: string): DeletionResult {
+    const email = emailInput.trim().toLowerCase();
+    const scanIds = (
+      this.db.prepare('SELECT scan_id FROM leads WHERE lower(email) = ? UNION SELECT scan_id FROM waitlist WHERE lower(email) = ? ORDER BY scan_id').all(email, email) as { scan_id: string }[]
+    ).map((r) => r.scan_id);
+    this.db.exec('BEGIN');
+    try {
+      const reportEmails = Number(this.db.prepare('DELETE FROM leads WHERE lower(email) = ?').run(email).changes);
+      const waitlistSignups = Number(this.db.prepare('DELETE FROM waitlist WHERE lower(email) = ?').run(email).changes);
+      const clearIps = this.db.prepare('UPDATE scans SET visitor_ip = NULL, consent_ip = NULL WHERE id = ?');
+      const unlink = this.db.prepare('UPDATE waitlist_declines SET scan_id = NULL, ip = NULL WHERE scan_id = ?');
+      let declinesUnlinked = 0;
+      for (const id of scanIds) {
+        clearIps.run(id);
+        declinesUnlinked += Number(unlink.run(id).changes);
+      }
+      const mentions = (this.db.prepare('SELECT id, reason FROM waitlist_declines WHERE reason IS NOT NULL').all() as { id: number; reason: string }[]).filter((r) =>
+        r.reason.toLowerCase().includes(email),
+      );
+      const setReason = this.db.prepare('UPDATE waitlist_declines SET reason = ? WHERE id = ?');
+      for (const r of mentions) setReason.run(replaceIgnoringCase(r.reason, email, '[email removed]'), r.id);
+      this.db.exec('COMMIT');
+      return { reportEmails, waitlistSignups, scansWithIpRemoved: scanIds, declinesUnlinked, emailRemovedFromAnswers: mentions.length };
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
   }
 
   stats(): Stats {

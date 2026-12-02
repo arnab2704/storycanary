@@ -1,14 +1,32 @@
-/** npm run db:prune — removes IP addresses older than STORECANARY_RETENTION_DAYS (default 90). Safe to run daily. */
+/**
+ * npm run db:prune — retention (see lib/retention.ts). Safe to run daily.
+ * IP addresses go after STORECANARY_RETENTION_DAYS (default 90); reports, screenshots and report emails
+ * after STORECANARY_RECORD_RETENTION_DAYS (default 365, 12 months).
+ */
 import path from 'node:path';
 import { config } from '../lib/config';
+import { runRetention } from '../lib/retention';
 import { SqliteStore } from '../lib/store';
 
-const days = config.retentionDays;
-if (!Number.isFinite(days) || days < 1) {
-  console.error('STORECANARY_RETENTION_DAYS must be a whole number of days (1 or more).');
-  process.exit(1);
+const ipDays = config.retentionDays;
+const recordDays = config.recordRetentionDays;
+for (const [name, days] of [['STORECANARY_RETENTION_DAYS', ipDays], ['STORECANARY_RECORD_RETENTION_DAYS', recordDays]] as const) {
+  if (!Number.isFinite(days) || days < 1) {
+    console.error(`${name} must be a whole number of days (1 or more).`);
+    process.exit(1);
+  }
 }
+
+const s = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const store = new SqliteStore(path.join(config.dataDir, 'storecanary.db'));
-const r = store.pruneIps(Date.now(), days);
+const r = runRetention(store, path.join(config.dataDir, 'reports'), Date.now(), { ipDays, recordDays });
 store.close();
-console.log(`Retention: IP addresses older than ${days} days. Removed IP addresses from ${r.scans} scan${r.scans === 1 ? '' : 's'}, ${r.leads} report email${r.leads === 1 ? '' : 's'}, ${r.waitlist} waitlist sign-up${r.waitlist === 1 ? '' : 's'} and ${r.declines} "not for me" answer${r.declines === 1 ? '' : 's'}.`);
+
+console.log(
+  `Retention: IP addresses older than ${ipDays} days. Removed IP addresses from ${s(r.ips.scans, 'scan')}, ${s(r.ips.leads, 'report email')}, ` +
+    `${s(r.ips.waitlist, 'waitlist sign-up')} and ${r.ips.declines} "not for me" answer${r.ips.declines === 1 ? '' : 's'}; ` +
+    `unlinked ${r.declinesUnlinked} "not for me" answer${r.declinesUnlinked === 1 ? '' : 's'} (kept without email or IP).`,
+);
+console.log(
+  `Retention: reports and report emails older than ${recordDays} days. Deleted ${s(r.reportsDeleted, 'report')} (with ${r.reportsDeleted === 1 ? 'its' : 'their'} screenshots) and ${s(r.reportEmailsDeleted, 'report email')}.`,
+);

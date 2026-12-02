@@ -8,7 +8,7 @@ import path from 'node:path';
 import { UnsafeUrlError, type UrlGuard } from '@storecanary/scanner/guard';
 import { JOURNEY_STEPS, type ScanJob, type WorkerEvent } from '@storecanary/scanner/worker-protocol';
 import type { ScanProgress } from '@storecanary/scanner/types';
-import { CONSENT_VERSION, LIMITS, PRIVACY_NOTICE_VERSION, WAITLIST_OFFER_VERSION } from './config';
+import { CONSENT_MISSING, CONSENT_VERSION, LIMITS, PRIVACY_NOTICE_VERSION, WAITLIST_OFFER_VERSION } from './config';
 import type { JobQueue } from './queue';
 import { InProcessQueue } from './queue';
 import type { LeadStore, ScanRecord, ScanStore, WaitlistStore } from './store';
@@ -93,7 +93,7 @@ export class ScanService {
 
   async start(input: StartInput): Promise<StartResult> {
     if (input.consent !== true) {
-      return { ok: false, code: 'consent', message: "Please tick the box to confirm you own this store or have the owner's permission to test it." };
+      return { ok: false, code: 'consent', message: CONSENT_MISSING };
     }
     const raw = typeof input.url === 'string' ? input.url.trim() : '';
     if (!raw || raw.length > 2048) return { ok: false, code: 'invalid-url', message: "Please enter your store's web address, for example yourstore.com." };

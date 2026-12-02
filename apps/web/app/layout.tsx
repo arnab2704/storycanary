@@ -35,7 +35,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         <main className="wrap">{children}</main>
         <footer className="site-footer">
-          <div className="wrap">StoreCanary never pays, never enters personal details and never creates accounts. It stops on the checkout page.</div>
+          <div className="wrap">
+            <p>StoreCanary never pays, never enters personal details and never creates accounts. It stops on the checkout page.</p>
+            <nav aria-label="Legal" className="footer-links">
+              <Link href="/privacy">Privacy policy</Link>
+              <Link href="/terms">Terms of use</Link>
+            </nav>
+          </div>
         </footer>
       </body>
     </html>

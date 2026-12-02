@@ -10,7 +10,7 @@ interface FormError {
   existingReportId?: string;
 }
 
-export function ScanForm({ consentText }: { consentText: string }) {
+export function ScanForm({ consentText, consentMissing }: { consentText: string; consentMissing: string }) {
   const router = useRouter();
   const [url, setUrl] = useState('');
   const [consent, setConsent] = useState(false);
@@ -21,7 +21,7 @@ export function ScanForm({ consentText }: { consentText: string }) {
     e.preventDefault();
     setError(null);
     if (!url.trim()) return setError({ code: 'invalid-url', message: "Please enter your store's web address, for example yourstore.com." });
-    if (!consent) return setError({ code: 'consent', message: "Please tick the box to confirm you own this store or have the owner's permission to test it." });
+    if (!consent) return setError({ code: 'consent', message: consentMissing });
     setBusy(true);
     try {
       const res = await fetch('/api/scans', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url, consent }) });
@@ -47,7 +47,13 @@ export function ScanForm({ consentText }: { consentText: string }) {
       />
       <label className="consent">
         <input type="checkbox" name="consent" checked={consent} onChange={(e) => setConsent(e.target.checked)} aria-invalid={error?.code === 'consent' ? true : undefined} />
-        <span>{consentText}</span>
+        <span>
+          {/* The wording ends with "Terms", which links to the terms (in a new tab, so the form is kept). */}
+          {consentText.replace(/Terms$/, '')}
+          <a href="/terms" target="_blank" rel="noopener">
+            Terms
+          </a>
+        </span>
       </label>
       <button className="btn" type="submit" disabled={busy}>
         {busy ? 'Starting your check…' : 'Scan my store'}

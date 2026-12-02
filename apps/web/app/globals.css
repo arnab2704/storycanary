@@ -31,6 +31,19 @@ h1, h2, h3 { line-height: 1.2; }
 .site-header .tag { color: var(--quiet); font-size: 13px; display: none; }
 .site-footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 24px 0 40px; color: var(--quiet); font-size: 13px; }
 main { padding: 28px 0 0; }
+.site-footer p { margin: 0 0 10px; }
+.footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+.footer-links a { color: var(--quiet); }
+
+/* Legal pages (content/*.md) */
+.legal { max-width: 680px; }
+.legal h1 { font-size: 28px; margin: 8px 0 16px; }
+.legal h2 { font-size: 19px; margin: 28px 0 8px; }
+.legal h3 { font-size: 16px; margin: 20px 0 6px; }
+.legal p, .legal li { color: var(--ink); }
+.legal ul, .legal ol { padding-left: 22px; }
+.legal hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }
+.legal code { font: 14px ui-monospace, SFMono-Regular, Consolas, monospace; background: #f2f4f6; padding: 1px 5px; border-radius: 4px; }
 
 /* Landing */
 .hero h1 { font-size: 30px; letter-spacing: -0.02em; margin: 8px 0 12px; }

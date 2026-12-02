@@ -127,6 +127,27 @@ test('the form explains what is wrong: no consent, unsafe address', async ({ pag
   expect(page.url()).not.toMatch(/\/scan\//);
 });
 
+test('legal pages: /privacy and /terms render content/*.md, and every page links to both in the footer', async ({ page }) => {
+  for (const [path, heading] of [['/privacy', 'Privacy policy'], ['/terms', 'Terms of use']]) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    await expect(page.locator('.legal')).toContainText('apps/web/content'); // the placeholder text from the file
+  }
+  for (const path of ['/', '/privacy', '/terms', '/r/doesnotexist', '/scan/doesnotexist']) {
+    await page.goto(path);
+    const footer = page.getByRole('navigation', { name: 'Legal' });
+    await expect(footer.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy');
+    await expect(footer.getByRole('link', { name: 'Terms of use' })).toHaveAttribute('href', '/terms');
+  }
+});
+
+test('the consent box says "and I agree to the Terms", linked to /terms', async ({ page }) => {
+  await page.goto('/');
+  const box = page.getByLabel("I own this store or have the owner's permission to test it, and I agree to the Terms");
+  await expect(box).not.toBeChecked();
+  await expect(page.locator('label.consent').getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
+});
+
 test('the server refuses a scan without consent even if the page is bypassed', async ({ request }) => {
   const res = await request.post('/api/scans', { data: { url: stores.healthy.url } });
   expect(res.status()).toBe(400);

@@ -46,5 +46,18 @@ Tests: `packages/scanner/test/url-guard.spec.ts` and `guard-scan.spec.ts`. The l
 
 ## Personal data
 
-- **What is stored.** The consent record stores the time of consent, the visitor's IP address and the version of the consent wording. The email form stores the email address, the IP address and the version of the privacy notice that was shown.
-- **Retention.** `npm run db:prune` removes IP addresses older than `STORECANARY_RETENTION_DAYS` (default 90). Run it daily. Deleting a person's data on request is not built yet.
+- **What is stored.**
+  - The consent record stores the time of consent, the visitor's IP address and the version of the consent wording (`consent-v2` includes agreeing to the Terms).
+  - The report's email form stores the email address, the IP address and the version of the privacy notice that was shown.
+  - When the daily-checks box is ticked, it also stores a separate waitlist sign-up with the offer version.
+  - "Not for me" stores the optional answer, the IP address and the versions shown.
+- **Retention** (`npm run db:prune`, run it daily):
+  - **After 90 days** (`STORECANARY_RETENTION_DAYS`): it removes all IP addresses. "Not for me" answers are kept, but are unlinked from their scan and lose any email address written in them.
+  - **After 12 months** (`STORECANARY_RECORD_RETENTION_DAYS`, default 365): it deletes reports, screenshots and report emails. The scan record stays, with the consent time and wording version.
+  - Waitlist sign-ups are not removed by time, because those people asked to be contacted.
+- **Deletion requests.** `npm run delete-data -- <email>` deletes the report emails and waitlist sign-ups for that address, whatever its capitalisation. It also:
+  - removes the IP addresses of the scans the address was given on;
+  - unlinks those scans' "not for me" answers;
+  - removes the address from any answer that mentions it.
+
+  The store reports themselves are kept.
