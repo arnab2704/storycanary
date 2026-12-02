@@ -35,7 +35,7 @@ export function findingsFromSteps(steps: StepResult[]): Finding[] {
       const p = plain[s.name] ?? { severity: 'high' as const, title: `${s.name} failed`, fix: 'Check this page manually.' };
       return {
         id: `step-${s.name.toLowerCase().replace(/\s+/g, '-')}`, category: 'checkout' as const, severity: p.severity, title: p.title, fix: p.fix,
-        evidence: `${s.name}: ${s.detail ?? ''}`,
+        evidence: s.detail,
         ...(s.technical ? { technical: s.technical } : {}),
       };
     });
@@ -63,7 +63,7 @@ export async function runChecks(input: CheckInput): Promise<CheckOutput> {
       severity: 'high',
       title: 'Your bot protection blocked our test shopper',
       fix: 'AI shopping assistants such as ChatGPT and Gemini will likely be blocked too. If you want sales from AI assistants, ask your security provider to allow trusted shopping assistants. To keep checking your store, add StoreCanary to your allowlist.',
-      evidence: blockedStep ? `${blockedStep.name}: ${blockedStep.detail}` : undefined,
+      evidence: blockedStep?.detail,
       ...(blockedStep?.technical ? { technical: blockedStep.technical } : {}),
     });
   }

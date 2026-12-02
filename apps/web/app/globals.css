@@ -114,20 +114,17 @@ section.block > h2 { font-size: 18px; margin: 0 0 12px; }
 .gate .ghost { filter: blur(5px); user-select: none; pointer-events: none; opacity: 0.6; margin-bottom: 14px; }
 .ghost .line { height: 12px; background: var(--line); border-radius: 6px; margin: 8px 0; }
 .gate h3 { margin: 0 0 6px; font-size: 17px; }
-.gate form { display: grid; gap: 10px; margin-top: 12px; }
+.gate form.email-form { display: grid; gap: 10px; margin-top: 12px; }
 .privacy { color: var(--quiet); font-size: 13px; margin: 10px 0 0; }
-.waitlist { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--good); border-radius: var(--radius); padding: 18px; }
-.waitlist h3 { margin: 0 0 4px; font-size: 18px; }
-.waitlist p { margin: 0; }
-.waitlist .offer { margin-top: 10px; font-weight: 600; color: var(--good); }
-.waitlist form { display: grid; gap: 10px; margin-top: 12px; }
-.waitlist.done { border-left-color: var(--good); background: var(--good-bg); color: #14522f; }
-.waitlist textarea { width: 100%; font: inherit; padding: 12px 14px; border: 1px solid #c9ced6; border-radius: 10px; resize: vertical; color: var(--ink); }
-.waitlist .optional { font-weight: 400; color: var(--quiet); }
-.waitlist-actions { display: flex; gap: 16px; align-items: center; }
-.waitlist-actions .btn { width: auto; }
-.linkish { background: none; border: 0; padding: 0; margin-top: 10px; font: inherit; font-size: 14px; color: var(--quiet); text-decoration: underline; cursor: pointer; }
-.waitlist-actions .linkish { margin-top: 0; }
+.daily { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; cursor: pointer; }
+.daily input { width: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--good); }
+.not-for-me { display: grid; gap: 10px; margin-top: 12px; }
+.not-for-me textarea { width: 100%; font: inherit; padding: 12px 14px; border: 1px solid #c9ced6; border-radius: 10px; resize: vertical; color: var(--ink); }
+.not-for-me .optional { font-weight: 400; color: var(--quiet); }
+.not-for-me .actions { display: flex; gap: 16px; align-items: center; }
+.not-for-me .actions .btn { width: auto; }
+.linkish { background: none; border: 0; padding: 0; margin-top: 8px; font: inherit; font-size: 13px; color: var(--quiet); text-decoration: underline; cursor: pointer; }
+.not-for-me .linkish { margin-top: 0; }
 .good-news { background: var(--good-bg); border: 1px solid #bfe3cd; border-radius: var(--radius); padding: 14px 16px; color: #14522f; }
 .journey { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .journey li { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: grid; gap: 10px; align-content: start; }
@@ -151,6 +148,9 @@ section.block > h2 { font-size: 18px; margin: 0 0 12px; }
   .score { width: 112px; height: 112px; font-size: 40px; }
   .report-head h1 { font-size: 24px; }
   .journey { grid-template-columns: 1fr 1fr; }
-  .gate form, .waitlist > form:not(.stack) { grid-template-columns: 1fr auto; }
-  .gate form .btn, .waitlist > form:not(.stack) .btn { width: auto; }
+  /* On a phone the box sits between the field and the button; here the button sits beside the field. */
+  .gate form.email-form { grid-template-columns: 1fr auto; grid-template-areas: "email send" "daily daily"; }
+  .gate form.email-form input[type="email"] { grid-area: email; }
+  .gate form.email-form .btn { width: auto; grid-area: send; }
+  .gate form.email-form .daily { grid-area: daily; }
 }

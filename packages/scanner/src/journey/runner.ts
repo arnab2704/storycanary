@@ -41,6 +41,17 @@ export class VariantRequired extends StepAbort {
   }
 }
 
+/** How a step reads inside a sentence ("We stopped here because … didn't work"). */
+const STEP_PHRASE: Record<string, string> = {
+  'Home page': 'your home page',
+  'Find a product': 'finding a product',
+  Search: 'search',
+  'Product page': 'the product page',
+  'Add to cart': 'Add to cart',
+  Cart: 'the cart page',
+  Checkout: 'checkout',
+};
+
 /** What a passing step reports: an owner-facing detail and, optionally, a developer-only note. */
 export interface StepOutcome {
   detail?: string;
@@ -90,7 +101,9 @@ export class StepRunner {
    */
   async run(name: string, fn: () => Promise<string | void | StepOutcome>, critical = true): Promise<boolean> {
     if (this.stopped) {
-      this.record({ name, status: 'skipped', durationMs: 0, detail: `Skipped because "${this.stopped.at}" did not pass` });
+      const why =
+        this.stopped.status === 'blocked' ? "your store's security check stopped us" : `${STEP_PHRASE[this.stopped.at] ?? this.stopped.at} didn't work`;
+      this.record({ name, status: 'skipped', durationMs: 0, detail: `We stopped here because ${why}` });
       return false;
     }
     const t0 = Date.now();

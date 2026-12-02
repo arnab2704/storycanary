@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { startMockStore, type MockMode } from '@storecanary/scanner/mock-store';
 import { jargonIn } from '@storecanary/scanner/view';
+import { PRIVACY_NOTICE } from '../lib/config';
 
 /** Every banned word in what the page shows (visible text only), with the line it is on. */
 async function jargonOnPage(page: Page): Promise<string[]> {
@@ -47,6 +48,8 @@ test('broken add-to-cart: live progress shows the problem, later steps are not r
   expect(await jargonOnPage(page)).toEqual([]); // the progress page, with a problem on it
   await page.waitForURL(/\/r\/[\w-]+$/, { timeout: 120_000 });
   await expect(page.getByRole('heading', { name: '"Add to cart" does not work' })).toBeVisible();
+  await expect(page.locator('.finding .ev')).toHaveText('What we saw: Your store showed an error when we clicked Add to cart');
+  await expect(page.locator('.journey li').filter({ hasText: 'Checkout' })).toContainText("We stopped here because Add to cart didn't work");
   expect(await jargonOnPage(page)).toEqual([]); // the report page
   await expect(page.locator('.journey li').filter({ hasText: 'Checkout' }).getByText('Not reached')).toBeVisible();
   await expect(page.getByRole('img', { name: /Score \d+ out of 100/ })).toBeVisible();
@@ -62,31 +65,23 @@ test('several problems: the top fix is free, the rest needs an email; technical 
 
   const gate = page.locator('.gate');
   await expect(gate.getByRole('heading', { name: /more fix(es)? in your full report/ })).toBeVisible();
-  await expect(gate.getByText("We'll email you this report. We store your email and IP address to prevent abuse. You can ask us to delete them at any time.")).toBeVisible();
+  await expect(gate.getByText(PRIVACY_NOTICE)).toBeVisible();
+  await expect(page.locator('#lead-email')).toHaveCount(1); // one email form on the page
+  const daily = gate.getByRole('checkbox', { name: 'Also check my store every day — £19/month, first month free' });
+  await expect(daily).not.toBeChecked();
   const lockedCount = Number((await gate.getByRole('heading').textContent())!.match(/\d+/)![0]);
 
   await gate.getByPlaceholder('you@yourstore.com').fill('not an email');
-  await gate.getByRole('button', { name: 'Show all fixes' }).click();
+  await gate.getByRole('button', { name: 'Email me this report' }).click();
   await expect(gate.getByRole('alert')).toHaveText('Please enter a valid email address.');
   await gate.getByPlaceholder('you@yourstore.com').fill('owner@mockthreads.example');
-  await gate.getByRole('button', { name: 'Show all fixes' }).click();
+  await daily.check();
+  await gate.getByRole('button', { name: 'Email me this report' }).click();
   await expect(page.getByRole('heading', { name: 'What to fix, most important first' })).toBeVisible();
   await expect(page.locator('.finding')).toHaveCount(lockedCount + 1);
+  await expect(page.locator('.good-news')).toHaveText("Thanks, we've saved your email address. You're also on the early-access list for daily checks.");
+  await expect(page.locator('#lead-email')).toHaveCount(0);
   expect(await jargonOnPage(page)).toEqual([]); // every fix, unlocked
-
-  // Monitoring waitlist, under the findings: join with an email address.
-  const card = page.locator('.waitlist');
-  await expect(card.getByRole('heading', { name: 'Want us to check this every day?' })).toBeVisible();
-  await expect(card).toContainText("We'll alert you the moment customers can't buy.");
-  await expect(card).toContainText('£19/month, first month free — join the early-access list');
-  await card.getByPlaceholder('you@yourstore.com').fill('bad');
-  await card.getByRole('button', { name: 'Join the list' }).click();
-  await expect(card.getByRole('alert')).toHaveText('Please enter a valid email address.');
-  await card.getByPlaceholder('you@yourstore.com').fill('owner@mockthreads.example');
-  await card.getByRole('button', { name: 'Join the list' }).click();
-  await expect(card.getByRole('heading', { name: "You're on the early-access list" })).toBeVisible();
-  await page.reload();
-  await expect(page.locator('.waitlist').getByRole('heading', { name: "You're on the early-access list" })).toBeVisible(); // remembered
 
   // A visitor without the cookie still sees the locked version.
   const fresh = await page.context().browser()!.newContext();
@@ -94,13 +89,29 @@ test('several problems: the top fix is free, the rest needs an email; technical 
   await other.goto(page.url());
   await expect(other.getByRole('heading', { name: 'The most important fix' })).toBeVisible();
 
-  // "Not for me" asks what would make it worth it (optional), and is stored apart from sign-ups.
-  const card2 = other.locator('.waitlist');
-  await card2.getByRole('button', { name: 'Not for me' }).click();
-  await card2.getByLabel('What would make it worth it?').fill('A weekly check would be enough');
-  await card2.getByRole('button', { name: 'Send' }).click();
-  await expect(card2.getByRole('heading', { name: 'Thanks for telling us' })).toBeVisible();
+  // "Not for me", under the box, asks what would make it worth it (optional).
+  const gate2 = other.locator('.gate');
+  await gate2.getByRole('button', { name: 'Not for me' }).click();
+  await gate2.getByLabel('What would make it worth it?').fill('A weekly check would be enough');
+  await gate2.getByRole('button', { name: 'Send' }).click();
+  await expect(gate2.getByText('Thanks for telling us.')).toBeVisible();
+  await expect(gate2.getByRole('checkbox')).toHaveCount(0);
+  await expect(gate2.getByRole('button', { name: 'Email me this report' })).toBeVisible(); // the report email still works
+  await other.reload();
+  await expect(other.locator('.gate').getByText('Thanks for telling us.')).toBeVisible(); // remembered
   await fresh.close();
+});
+
+test('a report with nothing locked offers the same single form', async ({ page }) => {
+  await startScan(page, stores.healthy.url);
+  await page.waitForURL(/\/r\/[\w-]+$/, { timeout: 120_000 });
+  const gate = page.locator('.gate');
+  await expect(gate.getByRole('heading', { name: 'Get this report by email' })).toBeVisible();
+  await expect(page.locator('#lead-email')).toHaveCount(1);
+  await expect(gate.getByRole('checkbox', { name: /Also check my store every day/ })).not.toBeChecked();
+  await gate.getByPlaceholder('you@yourstore.com').fill('owner@mockthreads.example');
+  await gate.getByRole('button', { name: 'Email me this report' }).click();
+  await expect(page.locator('.good-news').last()).toHaveText("Thanks, we've saved your email address."); // box left unticked
 });
 
 test('the form explains what is wrong: no consent, unsafe address', async ({ page }) => {

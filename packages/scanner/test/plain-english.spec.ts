@@ -63,7 +63,18 @@ test('the rewrites read as intended, and the technical detail is kept for develo
   expect(robots.fix).toContain('ask your developer or theme provider to allow these assistants');
   expect(robots.technical).toMatch(/robots\.txt/);
 
+  // Steps after a problem say why we stopped; findings' "What we saw" has no "<step name>:" prefix.
+  expect(broken.steps.find((s) => s.name === 'Cart')!.detail).toBe("We stopped here because Add to cart didn't work");
+  expect(broken.findings[0].evidence).toBe('Your store showed an error when we clicked Add to cart');
+  for (const f of [...broken.findings, ...several.findings]) expect(f.evidence ?? '').not.toMatch(/^(Home page|Find a product|Search|Product page|Add to cart|Cart|Checkout):/);
+
   // The technical fields never reach an owner page.
   const json = JSON.stringify(ownerReport(several, { unlocked: true }));
   expect(json).not.toContain('technical');
+});
+
+test('after bot protection stops us, later steps say so without blaming the store', async () => {
+  const r = await scanMode('akamai');
+  expect(r.steps.find((s) => s.name === 'Find a product')!.detail).toBe("We stopped here because your store's security check stopped us");
+  expect(r.findings.find((f) => f.id === 'bot-wall')!.evidence).not.toMatch(/^Home page:/);
 });

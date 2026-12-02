@@ -8,7 +8,7 @@ import path from 'node:path';
 import { UnsafeUrlError, type UrlGuard } from '@storecanary/scanner/guard';
 import { JOURNEY_STEPS, type ScanJob, type WorkerEvent } from '@storecanary/scanner/worker-protocol';
 import type { ScanProgress } from '@storecanary/scanner/types';
-import { CONSENT_VERSION, LIMITS, PRIVACY_NOTICE_VERSION, WAITLIST_NOTICE_VERSION, WAITLIST_OFFER_VERSION } from './config';
+import { CONSENT_VERSION, LIMITS, PRIVACY_NOTICE_VERSION, WAITLIST_OFFER_VERSION } from './config';
 import type { JobQueue } from './queue';
 import { InProcessQueue } from './queue';
 import type { LeadStore, ScanRecord, ScanStore, WaitlistStore } from './store';
@@ -173,29 +173,33 @@ export class ScanService {
     return () => this.events.off(id, fn);
   }
 
-  /** Email gate: stores the lead and returns the token that unlocks the full report. */
-  addLead(scanId: string, emailInput: unknown, ip: string): { ok: true; token: string } | { ok: false; message: string } {
+  /**
+   * The report's email form: stores the report email (lead) and returns the token that unlocks the full report.
+   * With the daily-checks box ticked (daily === true, nothing else counts), it also adds a waitlist sign-up,
+   * stored apart from report emails.
+   */
+  addLead(
+    scanId: string,
+    emailInput: unknown,
+    ip: string,
+    opts: { daily?: unknown } = {},
+  ): { ok: true; token: string; joinedWaitlist: boolean } | { ok: false; message: string } {
     const rec = this.deps.store.get(scanId);
     if (!rec || rec.status !== 'done') return { ok: false, message: 'This report is not ready yet.' };
     const email = validEmail(emailInput);
     if (!email) return { ok: false, message: 'Please enter a valid email address.' };
     const token = randomBytes(18).toString('base64url');
-    this.deps.store.add({ scanId, email, ip, noticeVersion: PRIVACY_NOTICE_VERSION, createdAt: this.now(), token });
-    return { ok: true, token };
+    const createdAt = this.now();
+    this.deps.store.add({ scanId, email, ip, noticeVersion: PRIVACY_NOTICE_VERSION, createdAt, token });
+    const joinedWaitlist = opts.daily === true;
+    if (joinedWaitlist) {
+      this.deps.store.joinWaitlist({ scanId, email: email.toLowerCase(), ip, noticeVersion: PRIVACY_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION, createdAt });
+    }
+    return { ok: true, token, joinedWaitlist };
   }
 
   unlocked(scanId: string, token: string | undefined): boolean {
     return !!token && this.deps.store.unlocks(scanId, token);
-  }
-
-  /** Monitoring waitlist: stored apart from report emails, and never unlocks the report. */
-  joinWaitlist(scanId: string, emailInput: unknown, ip: string): { ok: true } | { ok: false; message: string } {
-    const rec = this.deps.store.get(scanId);
-    if (!rec || rec.status !== 'done') return { ok: false, message: 'This report is not ready yet.' };
-    const email = validEmail(emailInput)?.toLowerCase();
-    if (!email) return { ok: false, message: 'Please enter a valid email address.' };
-    this.deps.store.joinWaitlist({ scanId, email, ip, noticeVersion: WAITLIST_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION, createdAt: this.now() });
-    return { ok: true };
   }
 
   /** "Not for me", with an optional answer to "What would make it worth it?". */
@@ -203,7 +207,7 @@ export class ScanService {
     const rec = this.deps.store.get(scanId);
     if (!rec || rec.status !== 'done') return { ok: false, message: 'This report is not ready yet.' };
     const reason = typeof reasonInput === 'string' ? reasonInput.trim().slice(0, 1000) : '';
-    this.deps.store.decline({ scanId, reason: reason || undefined, ip, noticeVersion: WAITLIST_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION, createdAt: this.now() });
+    this.deps.store.decline({ scanId, reason: reason || undefined, ip, noticeVersion: PRIVACY_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION, createdAt: this.now() });
     return { ok: true };
   }
 

@@ -26,16 +26,18 @@ export const config = {
 /** Versioned wording: each record stores the version the person agreed to or was shown. */
 export const CONSENT_VERSION = 'consent-v1';
 export const CONSENT_TEXT = "I own this store or have the owner's permission to test it";
-export const PRIVACY_NOTICE_VERSION = 'privacy-v1';
+/**
+ * One privacy line under the report's email form, covering the report email and the daily-checks tick-box.
+ * Stored with each report email, waitlist sign-up and "not for me" answer.
+ * privacy-v1 was the report-only line; waitlist-v1 the old separate waitlist card.
+ */
+export const PRIVACY_NOTICE_VERSION = 'privacy-v2';
 export const PRIVACY_NOTICE =
-  "We'll email you this report. We store your email and IP address to prevent abuse. You can ask us to delete them at any time.";
+  "We'll email you this report, and about daily checks if you tick the box. We store your email and IP address to prevent abuse. You can ask us to delete them at any time.";
 
-/** Monitoring waitlist (Phase 0 validation). Stored with each sign-up and "not for me" answer. */
-export const WAITLIST_NOTICE_VERSION = 'waitlist-v1';
-export const WAITLIST_NOTICE =
-  "We'll only email you about daily checks. We store your email and IP address to prevent abuse. You can ask us to delete them at any time.";
-export const WAITLIST_OFFER_VERSION = 'gbp19-month-first-free-v1';
-export const WAITLIST_OFFER = '£19/month, first month free — join the early-access list';
+/** Monitoring waitlist (Phase 0 validation): the tick-box wording, stored with each sign-up and "not for me" answer. */
+export const WAITLIST_OFFER_VERSION = 'gbp19-month-first-free-v2';
+export const WAITLIST_OFFER = 'Also check my store every day — £19/month, first month free';
 
 export const LIMITS = {
   perDomain: { max: 1, windowMs: 24 * 60 * 60 * 1000 },

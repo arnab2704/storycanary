@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ownerReport, scoreGrade, STATUS_LABEL } from '../src/report/view.js';
+import { ownerEvidence, ownerReport, scoreGrade, STATUS_LABEL } from '../src/report/view.js';
 import type { ScanResult } from '../src/types.js';
 
 const result: ScanResult = {
@@ -64,4 +64,16 @@ test('owner report groups the other checks under plain-English headings, in a fi
 test('labels and grades match the HTML report', () => {
   expect(STATUS_LABEL).toEqual({ pass: 'Pass', fail: 'Problem', blocked: 'Blocked', skipped: 'Not reached' });
   expect([scoreGrade(100), scoreGrade(85), scoreGrade(84), scoreGrade(60), scoreGrade(59)]).toEqual(['good', 'good', 'ok', 'ok', 'bad']);
+});
+
+test('"What we saw" is left out when it only repeats the title or the fix', () => {
+  const f = (title: string, fix: string, evidence?: string) => ({ id: 'x', category: 'checkout' as const, severity: 'high' as const, title, fix, evidence });
+  expect(ownerEvidence(f('Shipping cost only appears at checkout', 'Show it earlier.', 'Cart page text'))).toBe('Cart page text');
+  expect(ownerEvidence(f('No returns link', 'Add one.', 'No returns link.'))).toBeUndefined(); // same as the title
+  expect(ownerEvidence(f('Slow', 'Your product pages are missing: price. Add it.', 'your product pages are missing: price'))).toBeUndefined(); // inside the fix
+  expect(ownerEvidence(f('A', 'B', '  '))).toBeUndefined();
+  expect(ownerEvidence(f('A', 'B'))).toBeUndefined();
+
+  const r = ownerReport({ ...result, findings: [f('"Add to cart" does not work', 'Undo recent changes.', '"Add to cart" does not work')] }, { unlocked: true });
+  expect(r.findings[0].evidence).toBeUndefined();
 });

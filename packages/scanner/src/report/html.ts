@@ -1,6 +1,6 @@
 import { SUMMARY_MAX_SENTENCES, SUMMARY_MAX_WORDS } from './summary.js';
 import type { ScanResult } from '../types.js';
-import { BLOCKED_NOTE, CHECK_GROUPS, SAFETY_FOOTER, scoreGrade, STATUS_LABEL as BADGE } from './view.js';
+import { BLOCKED_NOTE, CHECK_GROUPS, ownerEvidence, SAFETY_FOOTER, scoreGrade, STATUS_LABEL as BADGE } from './view.js';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -12,7 +12,7 @@ export function renderHtml(r: ScanResult): string {
     .map(
       (f) => `<li class="finding ${f.severity}">
   <div class="sev">${esc(f.severity)}</div>
-  <div><h3>${esc(f.title)}</h3><p>${esc(f.fix)}</p>${f.evidence ? `<p class="ev">Evidence: ${esc(f.evidence)}</p>` : ''}</div>
+  <div><h3>${esc(f.title)}</h3><p>${esc(f.fix)}</p>${ownerEvidence(f) ? `<p class="ev">What we saw: ${esc(ownerEvidence(f))}</p>` : ''}</div>
 </li>`,
     )
     .join('\n');

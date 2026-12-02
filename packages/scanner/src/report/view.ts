@@ -45,6 +45,17 @@ export interface OwnerReport {
   checkGroups: { title: string; checks: Pick<CheckResult, 'id' | 'label' | 'status' | 'detail'>[] }[];
 }
 
+/** Lower-case words only, so "Add to cart." and "add to cart" compare equal. */
+const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** The finding's "What we saw" line, or undefined when it is empty or only repeats the title or the fix. */
+export function ownerEvidence(f: Pick<Finding, 'title' | 'fix' | 'evidence'>): string | undefined {
+  const ev = f.evidence?.trim();
+  if (!ev) return undefined;
+  const e = words(ev);
+  return !e || words(f.title).includes(e) || words(f.fix).includes(e) ? undefined : ev;
+}
+
 /**
  * Picks out what a store owner sees. Developer-only data (internal notes, the AI navigation log, Claude usage,
  * guard-blocked requests, summary diagnostics) is never copied, so it can't leak into a page.
@@ -63,7 +74,7 @@ export function ownerReport(r: ScanResult, opts: { unlocked: boolean }): OwnerRe
     blocked: r.blocked,
     summary: r.summary,
     steps: r.steps.map((s: StepResult) => ({ name: s.name, status: s.status, detail: s.detail, durationMs: s.durationMs, screenshot: s.screenshot })),
-    findings: findings.map((f) => ({ id: f.id, category: f.category, severity: f.severity, title: f.title, fix: f.fix, evidence: f.evidence })),
+    findings: findings.map((f) => ({ id: f.id, category: f.category, severity: f.severity, title: f.title, fix: f.fix, evidence: ownerEvidence(f) })),
     lockedFindings: r.findings.length - findings.length,
     totalFindings: r.findings.length,
     checkGroups: CHECK_GROUPS.map((g) => ({

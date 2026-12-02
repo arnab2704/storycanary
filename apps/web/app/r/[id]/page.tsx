@@ -3,11 +3,10 @@ import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { BLOCKED_NOTE, ownerReport, STATUS_LABEL } from '@storecanary/scanner/view';
 import type { Finding } from '@storecanary/scanner/types';
-import { PRIVACY_NOTICE, WAITLIST_NOTICE, WAITLIST_OFFER } from '@/lib/config';
+import { PRIVACY_NOTICE, WAITLIST_OFFER } from '@/lib/config';
 import { loadReport } from '@/lib/report';
 import { services, unlockCookie, waitlistCookie } from '@/lib/server';
-import { EmailGate } from './email-gate';
-import { WaitlistCard } from './waitlist-card';
+import { EmailForm } from './email-form';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Your store report · StoreCanary', robots: { index: false } };
@@ -40,6 +39,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
   // Built on the server: when locked, the other findings are never sent to the browser at all.
   const unlocked = services().scans.unlocked(id, token);
   const r = ownerReport(result, { unlocked });
+  const emailForm = <EmailForm scanId={id} notice={PRIVACY_NOTICE} offer={WAITLIST_OFFER} declined={answered === 'declined'} />;
   const when = new Date(r.startedAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 
   return (
@@ -84,8 +84,8 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
               <h3>
                 {r.lockedFindings} more {r.lockedFindings === 1 ? 'fix' : 'fixes'} in your full report
               </h3>
-              <p style={{ margin: 0 }}>Enter your email to see every fix, most important first.</p>
-              <EmailGate scanId={id} notice={PRIVACY_NOTICE} button="Show all fixes" />
+              <p style={{ margin: 0 }}>Enter your email to see every fix now, most important first, and get a copy by email.</p>
+              {emailForm}
             </div>
           </>
         ) : (
@@ -98,19 +98,18 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
         )}
       </section>
 
-      <section className="block" aria-label="Daily checks">
-        <WaitlistCard scanId={id} offer={WAITLIST_OFFER} notice={WAITLIST_NOTICE} answered={answered} />
-      </section>
-
       {r.lockedFindings === 0 && (
         <section className="block" aria-label="Get this report by email">
           {unlocked ? (
-            <div className="good-news">Thanks, we&apos;ve saved your email address.</div>
+            <div className="good-news">
+              Thanks, we&apos;ve saved your email address.
+              {answered === 'joined' && " You're also on the early-access list for daily checks."}
+            </div>
           ) : (
             <div className="gate">
               <h3>Get this report by email</h3>
               <p style={{ margin: 0 }}>Keep a copy, or forward it to whoever looks after your store.</p>
-              <EmailGate scanId={id} notice={PRIVACY_NOTICE} button="Email me this report" />
+              {emailForm}
             </div>
           )}
         </section>
