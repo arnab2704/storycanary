@@ -1,6 +1,6 @@
 # StoreCanary scanner — context for Claude
 
-AI shopper that checks whether customers **and AI shopping agents** can buy from a small online store, then explains problems in plain English. This repo is the scanner core (Phase 1). The web app, queue and billing come later.
+AI shopper that checks whether customers **and AI shopping agents** can buy from a small online store, then explains problems in plain English. npm workspaces monorepo: `packages/scanner` is the scanner core, `apps/web` the local-only web UI (Phase 1 slice). Billing, auth and the hosted queue come later.
 
 ## Non-negotiable product rules
 - Never submit payment, create accounts, or type personal data into a live store. The journey stops on the checkout page.
@@ -11,7 +11,7 @@ AI shopper that checks whether customers **and AI shopping agents** can buy from
 - Accessibility findings (later) say "issues found", never "compliant".
 - Speed findings must never trigger an alert on their own in monitoring (later). Home-page speed changes from load to load, even though we report the median of 3 loads (`metrics.lcpSamplesMs`). Alerts come from journey failures. Speed is reported, and at most adds context to an alert raised for another reason.
 
-## Layout
+## Layout (scanner: `packages/scanner/`)
 - `src/journey/` — step runner (pass/fail/blocked, screenshots) and the Shopify journey.
 - `src/detect/challenge.ts` — bot-wall detection (Akamai, Cloudflare, CAPTCHA, Shopify).
 - `src/checks/` — AI-readiness (robots.txt, product structured data, bot wall) and speed/trust checks.
