@@ -1,0 +1,25 @@
+{
+  "name": "storecanary-scanner",
+  "version": "0.1.0",
+  "description": "AI shopper that checks whether customers and AI agents can buy from an online store",
+  "scripts": {
+    "scan": "tsx src/cli.ts",
+    "mock-store": "tsx test/mock-store/server.ts",
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "smoke": "tsx scripts/smoke.ts"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
+    "playwright": "^1.63.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "type": "module",
+  "private": true
+}

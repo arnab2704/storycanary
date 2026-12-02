@@ -1,0 +1,159 @@
+import type { SummaryClient } from './report/summary.js';
+
+/** Every step and check ends in exactly one of these. "blocked" is never reported as a broken store. */
+export type Status = 'pass' | 'fail' | 'blocked' | 'skipped';
+
+export type Severity = 'critical' | 'high' | 'medium' | 'low';
+
+export type Category = 'checkout' | 'ai-readiness' | 'speed-trust';
+
+export interface StepResult {
+  name: string;
+  status: Status;
+  url?: string;
+  durationMs: number;
+  /** Owner-facing: what happened, in plain English. */
+  detail?: string;
+  /** Developer-only (e.g. "found with AI assistance"). Never shown to owners or sent to the summary. */
+  internalNote?: string;
+  screenshot?: string;
+}
+
+export interface Finding {
+  id: string;
+  category: Category;
+  severity: Severity;
+  title: string;
+  /** Plain-English explanation and fix, written for a non-technical store owner. */
+  fix: string;
+  /** Which journey step or check produced it, so the owner can verify it. */
+  evidence?: string;
+}
+
+export interface CheckResult {
+  id: string;
+  category: Category;
+  label: string;
+  status: Status;
+  detail?: string;
+}
+
+export interface ScanResult {
+  storeUrl: string;
+  platform: 'shopify' | 'unknown';
+  startedAt: string;
+  durationMs: number;
+  device: 'desktop' | 'mobile';
+  steps: StepResult[];
+  checks: CheckResult[];
+  findings: Finding[];
+  /** lcpMs is the median of lcpSamplesMs (up to 3 home-page loads). */
+  metrics: { lcpMs?: number; lcpSamplesMs?: number[]; pageWeightKb?: number };
+  /** Every Claude navigation decision, present only when --ai-nav was on. */
+  aiNavigation?: AiNavEntry[];
+  score: number;
+  /** True when bot protection stopped the run; the score is then partial. */
+  blocked: boolean;
+  summary: string;
+  /** Claude requests made by this scan (summary + --ai-nav) and their token counts. */
+  usage: { calls: number; inputTokens: number; outputTokens: number };
+  /** Who wrote the summary; the template is the deterministic fallback. */
+  summarySource: 'claude' | 'template';
+  summaryFallbackReason?: 'ai-disabled' | 'not-needed' | 'no-api-key' | 'api-error' | 'empty-response' | 'truncated' | 'too-long';
+  /** For a too-long Claude reply: its word and sentence counts only (the text is never kept). */
+  summaryRejected?: { words: number; sentences: number };
+}
+
+export interface ScanOptions {
+  storeUrl: string;
+  outDir: string;
+  device: 'desktop' | 'mobile';
+  /** Overall budget for one scan. */
+  timeoutMs: number;
+  headless: boolean;
+  /** Optional search term; defaults to a word from the first product title. */
+  searchTerm?: string;
+  /** Per-store secret header, sent only to stores that have allowlisted us. */
+  allowlistToken?: string;
+  /** Skip the Claude-written summary even if an API key is present. */
+  noAi?: boolean;
+  /** Let Claude pick an element when the standard selectors find nothing (max 3 calls per scan). */
+  aiNav?: boolean;
+  /** How long to wait for a price, button or link to appear before calling it missing. Default 5000. */
+  elementTimeoutMs?: number;
+  /** Home-page loads used for the speed measurement (median). Default 3. */
+  lcpSamples?: number;
+  /** Replaces the Anthropic client for the summary; used by tests. */
+  summaryClient?: SummaryClient;
+  /** Replaces the Claude API call; used by tests. */
+  aiPlanner?: AiPlanner;
+}
+
+// --- Claude-assisted navigation -------------------------------------------------------------
+
+export type AiGoal = 'find-product' | 'add-to-cart' | 'select-option' | 'checkout';
+
+/** One clickable element as Claude sees it. Names come from the store's page and are untrusted. */
+export interface SnapshotElement {
+  ref: number;
+  role: string;
+  name: string;
+  /** Same-site path only; off-site links are never listed. */
+  href?: string;
+  css: string;
+  /** Ours only; not sent to Claude. */
+  quality?: SelectorQuality;
+}
+
+/** stable: built from id, name, data-*, aria-label, option value or link path. positional: depends on page layout. */
+export type SelectorQuality = 'stable' | 'positional';
+
+export interface PlannerRequest {
+  goal: AiGoal;
+  system: string;
+  user: string;
+  elements: SnapshotElement[];
+}
+
+export interface PlannerReply {
+  text: string;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export type AiPlanner = (req: PlannerRequest) => Promise<PlannerReply>;
+
+export interface AiDecision {
+  action: 'click' | 'goto';
+  target: string;
+  reason: string;
+}
+
+export interface AiNavEntry {
+  /** 1-based number of the Claude call; absent when nothing was sent. */
+  call?: number;
+  step: string;
+  goal: AiGoal;
+  pageUrl: string;
+  model: string;
+  decision?: AiDecision | unknown;
+  /**
+   * used: the action ran and its check passed. no-effect: it ran but did not help.
+   * rejected / invalid-json: the reply broke the rules or was not valid JSON; nothing ran.
+   * skipped: nothing sent (no candidate elements, a bot wall, or a checkout/off-site page).
+   */
+  outcome: 'used' | 'no-effect' | 'rejected' | 'invalid-json' | 'api-error' | 'no-api-key' | 'cap-reached' | 'skipped';
+  reason?: string;
+  error?: string;
+  /** For a used click: the CSS path Claude picked, to turn into a permanent selector for this theme. */
+  suggestedSelector?: string;
+  suggestedSelectorQuality?: SelectorQuality;
+  durationMs: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
+export const USER_AGENT_SUFFIX = 'StoreCanaryBot/0.1 (+https://storecanary.example/bot)';
+
+/** A scan result before its summary is written. */
+export type ScanFacts = Omit<ScanResult, 'summary' | 'summarySource' | 'summaryFallbackReason' | 'summaryRejected' | 'usage'>;
