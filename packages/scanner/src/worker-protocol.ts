@@ -5,20 +5,22 @@
  */
 import type { Status } from './types.js';
 import type { UnsafeReason } from './guard/url-guard.js';
+import type { DeviceId } from './devices.js';
 
 /** A free web scan. There is deliberately no aiNav field: free scans never use Claude-assisted navigation. */
 export interface ScanJob {
   storeUrl: string;
   /** Where report.json, report.html and the screenshots are written. */
   outDir: string;
-  device: 'mobile' | 'desktop';
+  /** Device profiles, run one after another. Free scans: mobile-chrome and desktop-chrome. */
+  devices: DeviceId[];
   /** DEV_ALLOW_LOCAL=1: allow exactly 127.0.0.1, for the mock store. */
   allowLocal?: boolean;
   timeoutMs?: number;
 }
 
 export type WorkerEvent =
-  | { type: 'progress'; step: string; status: Status | 'running'; detail?: string }
+  | { type: 'progress'; step: string; device?: DeviceId; status: Status | 'running'; detail?: string }
   | { type: 'done'; score: number; findings: number }
   | { type: 'unsafe'; reason: UnsafeReason; message: string }
   | { type: 'error'; message: string };

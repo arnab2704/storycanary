@@ -23,6 +23,7 @@ export type MockMode =
   | 'redirect-internal' // home redirects (via /go) to the cloud metadata address 169.254.169.254
   | 'feed-redirect-internal' // /products.json redirects to a private address
   | 'private-image' // home page loads an image from a private address; the store itself is fine
+  | 'small-screen-no-add-to-cart' // "Add to cart" is hidden on screens under 768px wide (a theme CSS mistake); fine on larger screens
   | 'several-problems'; // checkout works, but robots.txt blocks AI agents, no product data and no returns/contact links
 
 /** Every mode, for the smoke runner. A Record so the typecheck fails if a new mode is missing here. */
@@ -30,7 +31,7 @@ const ALL_MODES: Record<MockMode, true> = {
   healthy: true, 'broken-add-to-cart': true, 'checkout-captcha': true, akamai: true, 'robots-blocks-ai': true,
   'no-structured-data': true, dawn: true, 'no-trust-links': true, 'collection-home': true, nonstandard: true,
   'nonstandard-injection': true, 'variant-required': true, 'variant-select': true, 'redirect-internal': true,
-  'feed-redirect-internal': true, 'private-image': true, 'several-problems': true,
+  'feed-redirect-internal': true, 'private-image': true, 'small-screen-no-add-to-cart': true, 'several-problems': true,
 };
 export const MOCK_MODES = Object.keys(ALL_MODES) as MockMode[];
 
@@ -148,6 +149,9 @@ function handler(mode: MockMode) {
 <label for="size">Size</label><select id="size" name="Size"><option value="">Choose a size</option><option value="S" disabled>S (sold out)</option><option value="M">M</option><option value="L">L</option></select>
 <button type="submit" name="add" disabled>Add to cart</button></form>
 <script>document.getElementById('size').addEventListener('change', (e) => { document.querySelector('button[name=add]').disabled = !e.target.value; });</script>`;
+      }
+      if (mode === 'small-screen-no-add-to-cart') {
+        buy += '<style>@media (max-width: 767px) { button[name=add] { display: none; } }</style>';
       }
       return send(res, 200, layout(PRODUCT.title, `${jsonld}<h1>${PRODUCT.title}</h1><div class="price">£${PRODUCT.price}</div>\n${buy}`, mode));
     }

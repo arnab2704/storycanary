@@ -1,15 +1,20 @@
 import { loadedEnvNames } from './env.js'; // must stay first: loads .env before other modules read it
 import { parseArgs } from 'node:util';
 import { scan } from './scan.js';
+import { DEVICE_IDS, DEVICES, parseDevices, type DeviceId } from './devices.js';
 
 const HELP = `Usage: npm run scan -- <store-url> [options]
 
 Options:
-  --device <desktop|mobile>  Browser profile (default: mobile)
+  --device <profile>         One device profile (default: mobile-chrome; "mobile" and
+                             "desktop" still work)
+  --devices <list>           Several profiles, comma-separated, run one after another into
+                             one report, e.g. mobile-chrome,iphone-safari
+                             Profiles: ${DEVICE_IDS.join(', ')}
   --out <dir>                Output folder (default: reports/<host>-<timestamp>)
   --search <term>            Search term to try (default: a word from a product title)
   --token <secret>           Allowlist token sent as X-StoreCanary-Token
-  --timeout <seconds>        Time budget for the whole scan (default: 120, or 180 with --ai-nav)
+  --timeout <seconds>        Time budget for each device (default: 120, or 180 with --ai-nav)
   --headed                   Show the browser window
   --no-ai                    Skip the Claude-written summary (also turns off --ai-nav)
   --ai-nav                   When our standard selectors find nothing, let Claude pick the
@@ -22,7 +27,8 @@ Only scan stores you own or have permission to test.`;
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    device: { type: 'string', default: 'mobile' },
+    device: { type: 'string', default: 'mobile-chrome' },
+    devices: { type: 'string' },
     out: { type: 'string' },
     search: { type: 'string' },
     token: { type: 'string' },
@@ -46,8 +52,11 @@ try {
   console.error(`Not a valid URL: ${positionals[0]}`);
   process.exit(1);
 }
-if (values.device !== 'mobile' && values.device !== 'desktop') {
-  console.error('--device must be "mobile" or "desktop"');
+let devices: DeviceId[] = [];
+try {
+  devices = parseDevices(values.devices ?? values.device);
+} catch (err) {
+  console.error((err as Error).message);
   process.exit(1);
 }
 
@@ -60,11 +69,11 @@ const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const outDir = values.out ?? `reports/${storeUrl.host.replace(/[^a-z0-9.-]/gi, '_')}-${stamp}`;
 
 if (loadedEnvNames.length) console.log(`Loaded ${loadedEnvNames.join(', ')} from .env`); // names only, never values
-console.log(`Scanning ${storeUrl.origin} (${values.device})…`);
+console.log(`Scanning ${storeUrl.origin} on ${devices.map((d) => DEVICES[d].label).join(', ')}…`);
 const result = await scan({
   storeUrl: storeUrl.toString(),
   outDir,
-  device: values.device,
+  devices,
   timeoutMs: timeoutS * 1000,
   headless: !values.headed,
   searchTerm: values.search,
@@ -74,8 +83,11 @@ const result = await scan({
 });
 
 const icon = { pass: '✔', fail: '✘', blocked: '⛔', skipped: '·' } as const;
-for (const s of result.steps) console.log(`  ${icon[s.status]} ${s.name.padEnd(16)} ${s.detail ?? ''}`);
-console.log(`\nScore: ${result.score}/100${result.blocked ? ' (partial: blocked by bot protection)' : ''}`);
+for (const run of result.devices ?? [{ device: devices[0], steps: result.steps, durationMs: result.durationMs }]) {
+  if (result.devices) console.log(`\n${DEVICES[run.device].label} (${Math.round(run.durationMs / 1000)}s)`);
+  for (const s of run.steps) console.log(`  ${icon[s.status]} ${s.name.padEnd(16)} ${s.detail ?? ''}`);
+}
+console.log(`\nTook ${Math.round(result.durationMs / 1000)}s. Score: ${result.score}/100${result.blocked ? ' (partial: blocked by bot protection)' : ''}`);
 for (const f of result.findings) console.log(`  [${f.severity}] ${f.title}`);
 if (result.aiNavigation?.length) console.log(`\nAI navigation: ${result.aiNavigation.map((e) => `${e.step} → ${e.outcome}`).join(', ')}`);
 console.log(`\n${result.summary}\n\nReport: ${outDir}/report.html`);

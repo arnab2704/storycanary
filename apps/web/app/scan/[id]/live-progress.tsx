@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { STATUS_LABEL } from '@storecanary/scanner/view';
 import { JOURNEY_STEPS } from '@storecanary/scanner/worker-protocol';
+import { DEVICES } from '@storecanary/scanner/devices';
 import { progressPercent } from '@/lib/progress';
 import type { ScanStatusView } from '@/lib/scans';
 
@@ -27,7 +28,7 @@ function eta(s: ScanStatusView): string {
   }
   const done = s.steps.filter((p) => p.status !== 'running').length;
   // Only say "almost done" near the end of the journey, however short recent scans were.
-  if (done >= 5 && (s.etaSeconds ?? 45) <= 10) return 'Almost done…';
+  if (done >= JOURNEY_STEPS.length * Math.max(1, s.devices.length) - 2 && (s.etaSeconds ?? 45) <= 10) return 'Almost done…';
   const secs = Math.max(10, s.etaSeconds ?? 45);
   return secs < 60 ? `About ${Math.round(secs / 5) * 5} seconds left.` : `About ${Math.round(secs / 60)} minute${secs >= 90 ? 's' : ''} left.`;
 }
@@ -64,7 +65,8 @@ export function LiveProgress({ initial }: { initial: ScanStatusView }) {
   }, [s.status, s.id, router]);
 
   // When the running step started (as seen by this page), and a clock that ticks while it runs.
-  const running = s.status === 'running' ? s.steps.find((p) => p.status === 'running')?.step : undefined;
+  const runningStep = s.status === 'running' ? s.steps.find((p) => p.status === 'running') : undefined;
+  const running = runningStep ? `${runningStep.device ?? ''}|${runningStep.step}` : undefined;
   const [since, setSince] = useState<{ step: string; t: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -74,12 +76,16 @@ export function LiveProgress({ initial }: { initial: ScanStatusView }) {
     return () => clearInterval(tick);
   }, [running]);
 
-  const byName = new Map(s.steps.map((p) => [p.step, p]));
+  // Progress from before device profiles has no device: it belongs to the first device.
+  const devices = s.devices.length ? s.devices : [{ id: 'mobile-chrome' as const, label: DEVICES['mobile-chrome'].label }];
+  const key = (device: string | undefined, step: string) => `${device ?? devices[0].id}|${step}`;
+  const byKey = new Map(s.steps.map((p) => [key(p.device, p.step), p]));
+  const total = JOURNEY_STEPS.length * devices.length;
   const finished = s.steps.filter((p) => p.status !== 'running' && (JOURNEY_STEPS as readonly string[]).includes(p.step)).length;
-  const remaining = Math.max(1, JOURNEY_STEPS.length - finished);
+  const remaining = Math.max(1, total - finished);
   const pct = progressPercent({
     finished,
-    total: JOURNEY_STEPS.length,
+    total,
     runningMs: running && since?.step === running ? now - since.t : undefined,
     expectedStepMs: ((s.etaSeconds ?? 45) * 1000) / remaining,
     done: s.status === 'done',
@@ -114,34 +120,44 @@ export function LiveProgress({ initial }: { initial: ScanStatusView }) {
         role="progressbar"
         aria-label="Progress"
         aria-valuemin={0}
-        aria-valuemax={JOURNEY_STEPS.length}
-        aria-valuenow={s.status === 'done' ? JOURNEY_STEPS.length : finished}
-        aria-valuetext={s.status === 'done' ? 'All steps checked' : `${finished} of ${JOURNEY_STEPS.length} steps checked`}
+        aria-valuemax={total}
+        aria-valuenow={s.status === 'done' ? total : finished}
+        aria-valuetext={s.status === 'done' ? 'All steps checked' : `${finished} of ${total} steps checked`}
       >
         <span style={{ width: `${pct.toFixed(1)}%` }} />
       </div>
+      {devices.length > 1 && <p className="hint devices-line">We check on {devices.map((d) => DEVICES[d.id].phrase).join(', then on ')}.</p>}
       <ol className="steps" aria-label="Shopping journey">
         {JOURNEY_STEPS.map((name, i) => {
-          const p = byName.get(name);
-          const state = p?.status ?? 'waiting';
+          const results = devices.map((d) => ({ device: d, p: byKey.get(key(d.id, name)) }));
+          // Show what went wrong if anything did, otherwise the first result, otherwise what the step is for.
+          const shown = results.find((r) => r.p && r.p.status !== 'running' && r.p.status !== 'pass' && r.p.detail) ?? results.find((r) => r.p && r.p.status !== 'running' && r.p.detail);
           return (
             <li key={name}>
               <span className="num">{i + 1}</span>
               <div>
                 <div className="name">{name}</div>
-                <div className="detail">{p && p.status !== 'running' && p.detail ? p.detail : ABOUT[name]}</div>
+                <div className="detail">{shown?.p?.detail ?? ABOUT[name]}</div>
               </div>
-              <span className={`chip ${state}`}>
-                {state === 'running' ? (
-                  <>
-                    <span className="dot" aria-hidden="true" />
-                    Checking
-                  </>
-                ) : state === 'waiting' ? (
-                  'Waiting'
-                ) : (
-                  STATUS_LABEL[state]
-                )}
+              <span className="chips">
+                {results.map(({ device, p }) => {
+                  const state = p?.status ?? 'waiting';
+                  return (
+                    <span key={device.id} className={`chip ${state}`} data-device={device.id}>
+                      {devices.length > 1 && <span className="device">{device.label}: </span>}
+                      {state === 'running' ? (
+                        <>
+                          <span className="dot" aria-hidden="true" />
+                          Checking
+                        </>
+                      ) : state === 'waiting' ? (
+                        'Waiting'
+                      ) : (
+                        STATUS_LABEL[state]
+                      )}
+                    </span>
+                  );
+                })}
               </span>
             </li>
           );

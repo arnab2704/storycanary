@@ -8,6 +8,7 @@ import path from 'node:path';
 import { UnsafeUrlError, type UrlGuard } from '@storecanary/scanner/guard';
 import { JOURNEY_STEPS, type ScanJob, type WorkerEvent } from '@storecanary/scanner/worker-protocol';
 import type { ScanProgress } from '@storecanary/scanner/types';
+import { DEVICES, FREE_DEVICES, parseDevices, type DeviceId } from '@storecanary/scanner/devices';
 import { CONSENT_MISSING, CONSENT_VERSION, LIMITS, PRIVACY_NOTICE_VERSION, WAITLIST_OFFER_VERSION } from './config';
 import type { JobQueue } from './queue';
 import { InProcessQueue } from './queue';
@@ -49,6 +50,9 @@ export interface ScanStatusView {
   id: string;
   host: string;
   status: ScanRecord['status'];
+  /** The devices this scan checks, in order, with their owner-facing names. */
+  devices: { id: DeviceId; label: string }[];
+  /** Latest status of each step on each device (`device` says which). */
   steps: ScanProgress[];
   /** 0 = running, n = n-th in line, undefined when finished. */
   queuePosition?: number;
@@ -57,7 +61,13 @@ export interface ScanStatusView {
   message?: string;
 }
 
-const DEFAULT_SCAN_MS = 45_000;
+/** A first guess at how long one device takes, before there are recent scans to go by. */
+const DEFAULT_DEVICE_MS = 45_000;
+/** Each device's time budget. The worker is stopped after all of them plus a margin (see worker-runner). */
+export const DEVICE_TIMEOUT_MS = 120_000;
+
+/** The device profiles stored with a scan (older rows say "mobile" or "desktop"). */
+export const recordDevices = (rec: Pick<ScanRecord, 'device'>): DeviceId[] => parseDevices(rec.device);
 const newId = () => randomBytes(9).toString('base64url'); // 12 characters, not guessable
 
 /** The trimmed address when it looks like an email address, otherwise undefined. */
@@ -135,7 +145,8 @@ export class ScanService {
       }
     }
 
-    const device = input.device === 'desktop' ? 'desktop' : 'mobile';
+    // Free scans always check an Android phone and a desktop computer; the browser can't choose.
+    const device = FREE_DEVICES.join(',');
     const rec = this.deps.store.create({
       id: newId(), storeUrl, domain, device, createdAt: now,
       visitorIp: input.ip, consentAt: now, consentIp: input.ip, consentVersion: CONSENT_VERSION,
@@ -146,7 +157,7 @@ export class ScanService {
 
   /** The job sent to the worker. Built only from the stored record: nothing from the request reaches it. */
   buildJob(rec: ScanRecord): ScanJob {
-    return { storeUrl: rec.storeUrl, outDir: this.reportDir(rec.id), device: rec.device, allowLocal: this.deps.devAllowLocal, timeoutMs: 120_000 };
+    return { storeUrl: rec.storeUrl, outDir: this.reportDir(rec.id), devices: recordDevices(rec), allowLocal: this.deps.devAllowLocal, timeoutMs: DEVICE_TIMEOUT_MS };
   }
 
   reportDir(id: string): string {
@@ -161,6 +172,7 @@ export class ScanService {
     const pos = finished ? undefined : this.queue.position(id);
     return {
       id, host: new URL(rec.storeUrl).host, status: rec.status, steps: rec.progress,
+      devices: recordDevices(rec).map((d) => ({ id: d, label: DEVICES[d].label })),
       ...(pos !== undefined ? { queuePosition: pos } : {}),
       ...(finished ? {} : { etaSeconds: this.etaSeconds(rec, pos) }),
       ...(rec.message ? { message: rec.message } : {}),
@@ -221,8 +233,8 @@ export class ScanService {
     const steps: ScanProgress[] = [];
     await this.deps.runner(this.buildJob(rec), (e: WorkerEvent) => {
       if (e.type === 'progress') {
-        const i = steps.findIndex((s) => s.step === e.step);
-        const p: ScanProgress = { step: e.step, status: e.status, ...(e.detail ? { detail: e.detail } : {}) };
+        const i = steps.findIndex((s) => s.step === e.step && s.device === e.device);
+        const p: ScanProgress = { step: e.step, ...(e.device ? { device: e.device } : {}), status: e.status, ...(e.detail ? { detail: e.detail } : {}) };
         if (i >= 0) steps[i] = p;
         else steps.push(p);
         this.deps.store.update(id, { progress: steps });
@@ -245,9 +257,11 @@ export class ScanService {
 
   private etaSeconds(rec: ScanRecord, pos: number | undefined): number {
     const durations = this.deps.store.recentDurationsMs(20).sort((a, b) => a - b);
-    const typical = durations.length ? durations[Math.floor(durations.length / 2)] : DEFAULT_SCAN_MS;
+    const devices = recordDevices(rec).length;
+    const typical = durations.length ? durations[Math.floor(durations.length / 2)] : DEFAULT_DEVICE_MS * devices;
     const done = rec.progress.filter((p) => p.status !== 'running').length;
-    const left = rec.status === 'running' && rec.startedAt ? Math.max(5_000, typical - (this.now() - rec.startedAt), typical * (1 - done / JOURNEY_STEPS.length)) : typical;
+    const total = JOURNEY_STEPS.length * devices;
+    const left = rec.status === 'running' && rec.startedAt ? Math.max(5_000, typical - (this.now() - rec.startedAt), typical * (1 - done / total)) : typical;
     const waitAhead = pos && pos > 0 ? Math.ceil(pos / (this.deps.maxConcurrent ?? 2)) * typical : 0;
     return Math.round((left + waitAhead) / 1000);
   }

@@ -1,5 +1,6 @@
 import type { ShopifyJourneyContext } from '../journey/shopify.js';
-import type { CheckResult, Finding, StepResult } from '../types.js';
+import type { CheckResult, DeviceName, Finding, StepResult } from '../types.js';
+import { DEVICES, toDeviceId } from '../devices.js';
 import { AI_AGENTS, isAllowed, parseRobots } from './robots.js';
 
 const ROBOTS_LABEL = 'AI assistants are allowed to read your product pages';
@@ -10,7 +11,7 @@ export interface CheckInput {
   blocked: boolean;
   /** lcpMs is the median of lcpSamplesMs (up to 3 home-page loads). */
   metrics: { lcpMs?: number; lcpSamplesMs?: number[]; pageWeightKb?: number };
-  device: 'desktop' | 'mobile';
+  device: DeviceName;
 }
 
 export interface CheckOutput {
@@ -150,7 +151,7 @@ export async function runChecks(input: CheckInput): Promise<CheckOutput> {
     const secs = (lcp / 1000).toFixed(1);
     const technical = `LCP ${secs}s, ${samples.length > 1 ? `median of ${samples.length} loads: ${samples.map((s) => `${(s / 1000).toFixed(1)}s`).join(', ')}` : '1 load'} (${input.device})`;
     const timed = samples.length > 1 ? `We loaded your home page ${samples.length} times and used the middle result` : 'We loaded your home page once';
-    const device = input.device === 'mobile' ? 'on a phone' : 'on a computer';
+    const device = `on a ${DEVICES[toDeviceId(input.device) ?? 'mobile-chrome'].form}`;
     checks.push({ id: 'lcp', category: 'speed-trust', label: `Your home page shows its main content quickly (${device})`, status, detail: `Loads in ${secs} seconds (good is under 2.5)`, technical });
     if (status === 'fail') {
       findings.push({

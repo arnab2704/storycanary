@@ -5,7 +5,8 @@ import { decodeEvent, type ScanJob, type WorkerEvent } from '@storecanary/scanne
 /** Runs one scan in a child process; resolves when it exits. Playwright never loads inside the web server. */
 export type ScanRunner = (job: ScanJob, onEvent: (e: WorkerEvent) => void) => Promise<void>;
 
-export function processRunner(scannerDir: string, killAfterMs = 4 * 60_000): ScanRunner {
+/** killAfterMs: the free scan has 2 devices of up to 2 minutes each, plus starting browsers and the report. */
+export function processRunner(scannerDir: string, killAfterMs = 6 * 60_000): ScanRunner {
   return (job, onEvent) =>
     new Promise<void>((resolve) => {
       const env = { ...process.env };

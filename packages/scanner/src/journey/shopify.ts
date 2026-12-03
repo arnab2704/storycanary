@@ -172,7 +172,8 @@ export async function runShopifyJourney(page: Page, runner: StepRunner, ctx: Sho
       }
       if (await button.isDisabled()) throw new VariantRequired('The "Add to cart" button can\'t be pressed (the product may be sold out, or a size or colour must be chosen first)');
     }
-    const shown = (await price.innerText()).replace(/\s+/g, ' ').trim().slice(0, 40);
+    // WebKit drops the space after Dawn's visually hidden "Regular price" label: "Regular price$465.00".
+    const shown = (await price.innerText()).replace(/\s+/g, ' ').replace(/([a-z])([£$€¥])/gi, '$1 $2').trim().slice(0, 40);
     return { detail: `Price shown: ${shown}`, internalNote: notes.join('; ') || undefined };
   });
 

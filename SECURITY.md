@@ -36,6 +36,7 @@ Tests: `packages/scanner/test/url-guard.spec.ts` and `guard-scan.spec.ts`. The l
 - **DNS rebinding, third-party hosts.** For hosts other than the store, the proxy looks the name up once per request and connects to the address it checked, so the browser can't be pointed somewhere else in between. But the guard keeps a lookup result for up to 60 seconds, and the operating system's resolver and any DNS server in between are trusted. A hostile DNS server can still answer differently for different requests. Each answer is checked, so this can't reach a private address through the proxy. It is still a reason not to rely on the proxy alone.
 - **Anything that doesn't go through the proxy.** Chromium may still look up host names itself for prefetching (no connection is made). The Anthropic API call for the summary, and the worker's own Node process, are not routed through the proxy. They only connect to fixed, trusted destinations.
 - **Other processes on the scan machine** are not covered at all.
+- **WebKit (Safari engine) profiles.** The guard relies on Chromium-only switches (`--host-resolver-rules`, the WebRTC policy and the `<-loopback>` proxy bypass rule). A guarded scan therefore refuses the `iphone-safari`, `ipad-safari` and `desktop-safari` profiles before any browser starts, and free web scans use Chromium profiles only. Running WebKit behind the guard needs its own review before daily checks use it.
 
 ## What production needs
 

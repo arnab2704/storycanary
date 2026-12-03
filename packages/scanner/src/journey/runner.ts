@@ -72,6 +72,8 @@ export class StepRunner {
     private readonly afterStep?: (name: string, ok: boolean) => Promise<void>,
     /** Live progress: each step reports running, then its result. */
     private readonly onProgress?: (e: ScanProgress) => void,
+    /** Put before each screenshot name, so several devices can share one folder (e.g. "iphone-safari-"). */
+    private readonly shotPrefix = '',
   ) {}
 
   /** Records a step result and reports it. Progress listeners must never break a scan. */
@@ -150,7 +152,7 @@ export class StepRunner {
   }
 
   private async shot(name: string): Promise<string | undefined> {
-    const file = `${String(++this.shotCount).padStart(2, '0')}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+    const file = `${this.shotPrefix}${String(++this.shotCount).padStart(2, '0')}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
     try {
       await this.page.screenshot({ path: `${this.outDir}/${file}`, fullPage: false });
       return file;

@@ -163,8 +163,33 @@ test('free scans never use Claude navigation: the job has no aiNav, whatever the
   const { svc, jobs } = setup();
   await start(svc, 'shop.example', '203.0.113.9', { aiNav: true, 'ai-nav': true, options: { aiNav: true } });
   expect(jobs).toHaveLength(1);
-  expect(Object.keys(jobs[0]).sort()).toEqual(['allowLocal', 'device', 'outDir', 'storeUrl', 'timeoutMs']);
+  expect(Object.keys(jobs[0]).sort()).toEqual(['allowLocal', 'devices', 'outDir', 'storeUrl', 'timeoutMs']);
   expect(JSON.stringify(jobs[0])).not.toMatch(/ai/i);
+});
+
+test('free scans check an Android phone, then a desktop computer, whatever the browser asks for', async () => {
+  const { svc, jobs } = setup();
+  const id = ((await start(svc, 'shop.example', '203.0.113.9', { device: 'iphone-safari', devices: ['desktop-safari'] })) as { id: string }).id;
+  expect(jobs[0].devices).toEqual(['mobile-chrome', 'desktop-chrome']);
+  expect(jobs[0].timeoutMs).toBe(120_000); // each device
+  expect(svc.status(id)!.devices).toEqual([
+    { id: 'mobile-chrome', label: 'Android phone' },
+    { id: 'desktop-chrome', label: 'Desktop computer' },
+  ]);
+});
+
+test('progress is kept per device: the same step on two devices is two entries', async () => {
+  const { svc, pending } = setup();
+  const id = ((await start(svc, 'shop.example')) as { id: string }).id;
+  pending[0].emit({ type: 'progress', step: 'Home page', device: 'mobile-chrome', status: 'pass' });
+  pending[0].emit({ type: 'progress', step: 'Home page', device: 'desktop-chrome', status: 'running' });
+  pending[0].emit({ type: 'progress', step: 'Home page', device: 'desktop-chrome', status: 'fail', detail: 'Error' });
+  expect(svc.status(id)!.steps).toEqual([
+    { step: 'Home page', device: 'mobile-chrome', status: 'pass' },
+    { step: 'Home page', device: 'desktop-chrome', status: 'fail', detail: 'Error' },
+  ]);
+  pending[0].finish({ type: 'done', score: 40, findings: 1 });
+  await svc.queue.idle();
 });
 
 test('progress from the worker is stored and pushed to subscribers, ending with the result', async () => {

@@ -182,3 +182,17 @@ section.block > h2 { font-size: 18px; margin: 0 0 12px; }
 
 /* Example report banner */
 .alert.example-note { background: var(--ok-bg); border: 1px solid #f0d9b5; color: #5c3900; margin: 0 0 20px; }
+
+/* Devices: which ones we checked, and each device's result side by side */
+.devices-note { color: var(--quiet); font-size: 14px; margin: 12px 0 0; }
+.journey.multi { grid-template-columns: 1fr !important; }
+.by-device { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.device-result { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.device-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.device-result .device { font-size: 13px; font-weight: 600; }
+.steps .chips { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.steps .chip .device { font-weight: 500; }
+@media (max-width: 480px) {
+  .steps li { grid-template-columns: 28px 1fr; }
+  .steps .chips { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+}

@@ -5,6 +5,7 @@
  */
 import './env.js'; // must stay first: loads .env (ANTHROPIC_API_KEY for the summary) before other modules read it
 import { scan } from './scan.js';
+import { parseDevices } from './devices.js';
 import { UnsafeUrlError, UrlGuard } from './guard/url-guard.js';
 import { encodeEvent, type ScanJob, type WorkerEvent } from './worker-protocol.js';
 
@@ -14,11 +15,11 @@ async function readJob(): Promise<ScanJob> {
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
   const j = JSON.parse(raw) as Partial<ScanJob>;
-  if (typeof j.storeUrl !== 'string' || typeof j.outDir !== 'string' || (j.device !== 'mobile' && j.device !== 'desktop')) {
-    throw new Error('Invalid job: storeUrl, outDir and device are required');
+  if (typeof j.storeUrl !== 'string' || typeof j.outDir !== 'string' || !Array.isArray(j.devices) || !j.devices.every((d) => typeof d === 'string')) {
+    throw new Error('Invalid job: storeUrl, outDir and devices are required');
   }
-  // Copy only the known fields: anything else in the job (such as aiNav) is ignored.
-  return { storeUrl: j.storeUrl, outDir: j.outDir, device: j.device, allowLocal: j.allowLocal === true, timeoutMs: j.timeoutMs };
+  // Copy only the known fields: anything else in the job (such as aiNav) is ignored. Unknown devices throw.
+  return { storeUrl: j.storeUrl, outDir: j.outDir, devices: parseDevices(j.devices.join(',')), allowLocal: j.allowLocal === true, timeoutMs: j.timeoutMs };
 }
 
 try {
@@ -26,8 +27,8 @@ try {
   const result = await scan({
     storeUrl: job.storeUrl,
     outDir: job.outDir,
-    device: job.device,
-    timeoutMs: job.timeoutMs ?? 120_000,
+    devices: job.devices,
+    timeoutMs: job.timeoutMs ?? 120_000, // per device
     headless: true,
     aiNav: false, // free scans never use Claude-assisted navigation
     urlGuard: new UrlGuard({ allowLocal: job.allowLocal }),

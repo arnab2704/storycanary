@@ -11,7 +11,7 @@ Checks whether a customer, and an AI shopping assistant, can buy from an online 
 
 ```bash
 npm install
-npx playwright install chromium
+npx playwright install chromium webkit
 ```
 
 Put settings in a `.env` at the repo root. The scanner and the web app both read it:
@@ -41,6 +41,7 @@ Paste a mock store address into the form, tick the box and press **Scan my store
 - **Page views.** The landing page, report pages and `/example` count views on the server: one total per page per day, with no cookies and no IP addresses. `npm run stats` shows them, then the funnel from landing-page views to scans, report emails and waitlist sign-ups. Robots, link previews, headless browsers and a report refreshing itself after the email form are not counted.
 - **Example report.** `/example` shows a fixed scan of the `several-problems` mock store, saved in `apps/web/fixtures/example-report/`. The site never scans for it. After changing report wording, rebuild it with `npm run example:build -w @storecanary/web`, check the page and commit the folder.
 - **Who's behind this.** The landing-page section reads `FOUNDER` in `apps/web/lib/config.ts`. Replace the placeholder photo at `apps/web/public/arnab.jpg` and the LinkedIn address there.
+- **Devices.** Free scans check an Android phone, then a desktop computer (`mobile-chrome`, `desktop-chrome`), each with up to 2 minutes. The report shows both side by side for each step, with one combined score. Daily checks will add the Safari-engine profiles; see `packages/scanner/README.md`.
 - **Free scans never use `--ai-nav`.** At most 2 scans run at once; the rest wait in a queue.
 - **Safety.** [SECURITY.md](SECURITY.md) explains how scans are kept away from private and internal addresses.
 

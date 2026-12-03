@@ -33,21 +33,22 @@ async function withStore<T>(mode: MockMode, fn: (url: string) => Promise<T>) {
   }
 }
 
-test('the journey step list matches what a scan really runs', async () => {
+test('the journey step list matches what a scan really runs, on each device in turn', async () => {
   await withStore('healthy', async (url) => {
     const out = test.info().outputPath('r');
-    const { events } = await runWorker({ storeUrl: url, outDir: out, device: 'mobile', allowLocal: true } satisfies ScanJob);
+    const { events } = await runWorker({ storeUrl: url, outDir: out, devices: ['mobile-chrome', 'desktop-chrome'], allowLocal: true } satisfies ScanJob);
     expect(events.at(-1)).toEqual({ type: 'done', score: 100, findings: 0 });
     const report = JSON.parse(await readFile(`${out}/report.json`, 'utf8'));
     expect(report.steps.map((s: { name: string }) => s.name)).toEqual([...JOURNEY_STEPS]);
     const finished = events.filter((e) => e.type === 'progress' && e.status !== 'running');
-    expect(finished.map((e) => (e as { step: string }).step)).toEqual([...JOURNEY_STEPS]);
+    expect(finished.map((e) => (e as { step: string }).step)).toEqual([...JOURNEY_STEPS, ...JOURNEY_STEPS]);
+    expect(finished.map((e) => (e as { device?: string }).device)).toEqual([...JOURNEY_STEPS.map(() => 'mobile-chrome'), ...JOURNEY_STEPS.map(() => 'desktop-chrome')]);
   });
 });
 
 test('worker: a store problem is a finished scan (exit 0), with progress for each step', async () => {
   await withStore('broken-add-to-cart', async (url) => {
-    const { code, events } = await runWorker({ storeUrl: url, outDir: test.info().outputPath('r'), device: 'mobile', allowLocal: true });
+    const { code, events } = await runWorker({ storeUrl: url, outDir: test.info().outputPath('r'), devices: ['mobile-chrome'], allowLocal: true });
     expect(code).toBe(0);
     expect(events).toContainEqual(expect.objectContaining({ type: 'progress', step: 'Add to cart', status: 'fail' }));
     expect(events.at(-1)).toMatchObject({ type: 'done' });
@@ -60,7 +61,7 @@ test('worker: free scans never use Claude-assisted navigation, even if the job a
     // A fake key, so the only thing stopping --ai-nav is the worker itself. No request reaches Anthropic:
     // the base URL points at a closed local port.
     const { events } = await runWorker(
-      { storeUrl: url, outDir: out, device: 'mobile', allowLocal: true, aiNav: true },
+      { storeUrl: url, outDir: out, devices: ['mobile-chrome'], allowLocal: true, aiNav: true },
       { ANTHROPIC_API_KEY: 'test-key-not-real', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' },
     );
     expect(events).toContainEqual(expect.objectContaining({ type: 'progress', step: 'Find a product', status: 'fail' }));
@@ -71,7 +72,7 @@ test('worker: free scans never use Claude-assisted navigation, even if the job a
 
 test('worker: the URL guard is always on; without DEV_ALLOW_LOCAL the local store is refused', async () => {
   await withStore('healthy', async (url) => {
-    const { code, events } = await runWorker({ storeUrl: url, outDir: test.info().outputPath('r'), device: 'mobile' });
+    const { code, events } = await runWorker({ storeUrl: url, outDir: test.info().outputPath('r'), devices: ['mobile-chrome'] });
     expect(code).toBe(0);
     expect(events).toEqual([expect.objectContaining({ type: 'unsafe', reason: 'private-address' })]);
   });
@@ -81,4 +82,12 @@ test('worker: a bad job is reported as an error, not a crash', async () => {
   const { code, events } = await runWorker({ nope: true });
   expect(code).toBe(1);
   expect(events).toEqual([expect.objectContaining({ type: 'error' })]);
+});
+
+test('worker: unknown devices, and Safari-engine devices (not yet guarded), are refused before any browser starts', async () => {
+  for (const devices of [['android-firefox'], ['mobile-chrome', 'iphone-safari']]) {
+    const { code, events } = await runWorker({ storeUrl: 'http://127.0.0.1:9/', outDir: test.info().outputPath('r'), devices, allowLocal: true });
+    expect(code, devices.join()).toBe(1);
+    expect(events).toEqual([expect.objectContaining({ type: 'error' })]);
+  }
 });

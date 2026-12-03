@@ -23,7 +23,7 @@ async function jargonOnPage(page: Page): Promise<string[]> {
 
 const stores: Record<string, { url: string; close: () => Promise<void> }> = {};
 test.beforeAll(async () => {
-  for (const mode of ['healthy', 'broken-add-to-cart', 'several-problems'] as MockMode[]) stores[mode] = await startMockStore(mode);
+  for (const mode of ['healthy', 'broken-add-to-cart', 'several-problems', 'small-screen-no-add-to-cart'] as MockMode[]) stores[mode] = await startMockStore(mode);
 });
 test.afterAll(async () => {
   await Promise.all(Object.values(stores).map((s) => s.close()));
@@ -42,10 +42,25 @@ test('healthy store: live progress, then a report with no issues', async ({ page
   await expect(page.getByRole('heading', { name: /Checking 127\.0\.0\.1/ })).toBeVisible();
   const steps = page.getByRole('list', { name: 'Shopping journey' }).getByRole('listitem');
   await expect(steps).toHaveCount(7);
-  // Steps turn from Waiting/Checking into results while we watch.
-  await expect(steps.first().getByText('Pass')).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('.devices-line')).toHaveText('We check on an Android phone, then on a desktop computer.');
+  // Each step shows one result per device, turning from Waiting/Checking into results while we watch.
+  await expect(steps.first().locator('.chip')).toHaveCount(2);
+  await expect(steps.first().locator('.chip[data-device="mobile-chrome"]')).toHaveText('Android phone: Pass', { timeout: 60_000 });
+  await expect(steps.first().locator('.chip[data-device="desktop-chrome"]')).toHaveText('Desktop computer: Pass', { timeout: 60_000 });
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuemax', '14');
   await page.waitForURL(/\/r\/[\w-]+$/, { timeout: 120_000 });
   await expect(page.getByRole('img', { name: 'Score 100 out of 100' })).toBeVisible();
+  await expect(page.locator('.devices-note')).toHaveText(
+    'We checked on an Android phone and a desktop computer. Daily checks add iPhone, iPad and Mac (Safari engine).',
+  );
+  // Both devices side by side for each step, each with its own screenshot.
+  const home = page.locator('.journey li').first();
+  await expect(home.locator('.device-result .device')).toHaveText(['Android phone', 'Desktop computer']);
+  await expect(home.locator('.device-result .chip')).toHaveText(['Pass', 'Pass']);
+  await expect(home.locator('img')).toHaveCount(2);
+  const [left, right] = await home.locator('.device-result').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
+  expect(right.left).toBeGreaterThan(left.left); // side by side, not stacked
+  expect(Math.abs(right.top - left.top)).toBeLessThan(2);
   await expect(page.locator('.report-head .verdict')).toHaveText('Looking good');
   await expect(page.locator('.report-head .verdict')).toHaveClass(/good/);
   await expect(page.locator('.good-news')).toHaveText(/No issues found/);
@@ -57,7 +72,7 @@ test('healthy store: live progress, then a report with no issues', async ({ page
 test('broken add-to-cart: live progress shows the problem, later steps are not reached, the report shows the fix', async ({ page }) => {
   await startScan(page, stores['broken-add-to-cart'].url);
   const steps = page.getByRole('list', { name: 'Shopping journey' }).getByRole('listitem');
-  await expect(steps.filter({ hasText: 'Add to cart' }).getByText('Problem')).toBeVisible({ timeout: 60_000 });
+  await expect(steps.filter({ hasText: 'Add to cart' }).getByText('Problem').first()).toBeVisible({ timeout: 60_000 });
   await expect(steps.nth(4)).toContainText('Your store showed an error when we clicked Add to cart');
   expect(await jargonOnPage(page)).toEqual([]); // the progress page, with a problem on it
   await page.waitForURL(/\/r\/[\w-]+$/, { timeout: 120_000 });
@@ -67,7 +82,8 @@ test('broken add-to-cart: live progress shows the problem, later steps are not r
   await expect(page.locator('.finding .ev')).toHaveText('What we saw: Your store showed an error when we clicked Add to cart');
   await expect(page.locator('.journey li').filter({ hasText: 'Checkout' })).toContainText("We stopped here because Add to cart didn't work");
   expect(await jargonOnPage(page)).toEqual([]); // the report page
-  await expect(page.locator('.journey li').filter({ hasText: 'Checkout' }).getByText('Not reached')).toBeVisible();
+  await expect(page.locator('.journey li').filter({ hasText: 'Checkout' }).locator('.chip')).toHaveText(['Not reached', 'Not reached']);
+  await expect(page.locator('.finding h3')).toHaveText('"Add to cart" does not work'); // on both devices, so no "only on"
   await expect(page.getByRole('img', { name: /Score \d+ out of 100/ })).toBeVisible();
 });
 
@@ -220,4 +236,18 @@ test('page views: a person counts, link previews and robots do not', async ({ pa
   expect(views().landing).toBe(before.landing + 2);
   const cookies = await page.context().cookies();
   expect(cookies).toEqual([]); // counting sets no cookies
+});
+
+test('a problem on only one device: the report says which, and shows the other device working', async ({ page }) => {
+  await startScan(page, stores['small-screen-no-add-to-cart'].url);
+  await page.waitForURL(/\/r\/[\w-]+$/, { timeout: 120_000 });
+  await expect(page.locator('.finding h3').first()).toHaveText('Shoppers cannot buy from your product page — only on Android phone');
+  await expect(page.locator('.report-head .verdict')).toHaveText("Urgent: customers can't buy");
+  // Match the step by its name only: later steps' notes mention "the product page" too.
+  const stepNamed = (name: string) => page.locator('.journey li').filter({ has: page.locator('.top .name', { hasText: new RegExp(`${name}$`) }) });
+  const product = stepNamed('Product page');
+  await expect(product.locator('.device-result .chip')).toHaveText(['Problem', 'Pass']);
+  await expect(stepNamed('Checkout').locator('.device-result .chip')).toHaveText(['Not reached', 'Pass']);
+  expect(await jargonOnPage(page)).toEqual([]);
+  expect(await page.locator('body').innerText()).not.toMatch(/real iphone|webkit/i);
 });

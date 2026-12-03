@@ -15,7 +15,8 @@ export interface ScanRecord {
   storeUrl: string;
   /** Rate-limit key: lower-case host without "www.". */
   domain: string;
-  device: 'mobile' | 'desktop';
+  /** Device profiles, comma-separated (e.g. "mobile-chrome,desktop-chrome"); older rows say "mobile" or "desktop". */
+  device: string;
   status: ScanStatus;
   createdAt: number;
   startedAt?: number;
@@ -38,7 +39,8 @@ export interface NewScan {
   id: string;
   storeUrl: string;
   domain: string;
-  device: 'mobile' | 'desktop';
+  /** Device profiles, comma-separated (e.g. "mobile-chrome,desktop-chrome"); older rows say "mobile" or "desktop". */
+  device: string;
   createdAt: number;
   visitorIp: string;
   consentAt: number;

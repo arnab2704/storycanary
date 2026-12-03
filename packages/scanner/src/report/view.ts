@@ -3,6 +3,8 @@
  * Type-only imports: safe to load in any bundle (no Playwright, no Node built-ins).
  */
 import type { CheckResult, Finding, ScanResult, Status, StepResult } from '../types.js';
+// ".ts", not ".js": the web app bundles this file, and its bundler cannot map ".js" to a TypeScript source.
+import { andList, deviceLabel, DEVICES, toDeviceId } from '../devices.ts';
 
 export const STATUS_LABEL: Record<Status, string> = { pass: 'Pass', fail: 'Problem', blocked: 'Blocked', skipped: 'Not reached' };
 
@@ -37,12 +39,24 @@ export const BLOCKED_NOTE =
   'Bot protection stopped our test shopper, so later steps were not checked. This is not the same as your checkout being broken.';
 export const SAFETY_FOOTER = 'StoreCanary never enters personal details or submits payment. It stops on the checkout page.';
 
+/** One device's result for a step. */
+export interface OwnerDeviceStep {
+  device: string;
+  label: string;
+  status: Status;
+  detail?: string;
+  screenshot?: string;
+}
+
 export interface OwnerStep {
   name: string;
+  /** The worse result across devices. */
   status: Status;
   detail?: string;
   durationMs: number;
   screenshot?: string;
+  /** Multi-device scans: each device's result, in the order scanned. */
+  byDevice?: OwnerDeviceStep[];
 }
 
 export interface OwnerReport {
@@ -51,6 +65,12 @@ export interface OwnerReport {
   startedAt: string;
   durationMs: number;
   device: ScanResult['device'];
+  /** Every device checked, in order, with its owner-facing name. */
+  devices: { id: string; label: string }[];
+  /** "We checked on an Android phone and a desktop computer." */
+  checkedOn: string;
+  /** True when no Safari-engine profile was used (the free scan), so the page can mention what daily checks add. */
+  chromeOnly: boolean;
   score: number;
   /** Colour of the score and its label; matches the verdict. */
   grade: Grade;
@@ -65,6 +85,14 @@ export interface OwnerReport {
   lockedFindings: number;
   totalFindings: number;
   checkGroups: { title: string; checks: Pick<CheckResult, 'id' | 'label' | 'status' | 'detail'>[] }[];
+}
+
+/** Reports saved before device profiles said only "mobile" or "desktop" (a phone-sized screen in Chrome). */
+const LEGACY_PHRASE: Record<string, string> = { mobile: 'a phone', desktop: 'a computer' };
+
+export function checkedOn(r: Pick<ScanResult, 'device' | 'devices'>): string {
+  const ids = r.devices?.map((d) => d.device) ?? [r.device];
+  return `We checked on ${andList(ids.map((id) => LEGACY_PHRASE[id] ?? DEVICES[toDeviceId(id) ?? 'mobile-chrome'].phrase))}.`;
 }
 
 /** Lower-case words only, so "Add to cart." and "add to cart" compare equal. */
@@ -92,12 +120,26 @@ export function ownerReport(r: ScanResult, opts: { unlocked: boolean }): OwnerRe
     startedAt: r.startedAt,
     durationMs: r.durationMs,
     device: r.device,
+    devices: (r.devices?.map((d) => d.device) ?? [r.device]).map((id) => ({ id, label: deviceLabel(id) })),
+    checkedOn: checkedOn(r),
+    chromeOnly: (r.devices?.map((d) => d.device) ?? [r.device]).every((id) => DEVICES[toDeviceId(id) ?? 'mobile-chrome'].engine === 'chromium'),
     score: r.score,
     grade: verdict.tone,
     verdict: verdict.label,
     blocked: r.blocked,
     summary: r.summary,
-    steps: r.steps.map((s: StepResult) => ({ name: s.name, status: s.status, detail: s.detail, durationMs: s.durationMs, screenshot: s.screenshot })),
+    steps: r.steps.map((s: StepResult) => ({
+      name: s.name, status: s.status, detail: s.detail, durationMs: s.durationMs, screenshot: s.screenshot,
+      ...(r.devices
+        ? {
+            byDevice: r.devices.map((d) => {
+              const own = d.steps.find((x) => x.name === s.name);
+              // A device that never got to this step (its scan stopped early) shows it as not reached.
+              return { device: d.device, label: deviceLabel(d.device), status: own?.status ?? 'skipped', detail: own?.detail, screenshot: own?.screenshot };
+            }),
+          }
+        : {}),
+    })),
     findings: findings.map((f) => ({ id: f.id, category: f.category, severity: f.severity, title: f.title, fix: f.fix, evidence: ownerEvidence(f) })),
     lockedFindings: r.findings.length - findings.length,
     totalFindings: r.findings.length,
@@ -122,6 +164,9 @@ export const JARGON: { word: string; re: RegExp }[] = [
   { word: 'median', re: /\bmedian\b/i },
   { word: 'selector', re: /\bselectors?\b/i },
   { word: '(s)', re: /\(s\)/i },
+  // WebKit profiles are "iPhone (Safari engine)" and so on: never the engine's name, never a "real" device.
+  { word: 'WebKit', re: /webkit/i },
+  { word: 'real iPhone', re: /\breal (iphone|ipad|mac)\b/i },
 ];
 
 /** The banned words found in one piece of text. */
@@ -132,7 +177,9 @@ export function ownerText(r: OwnerReport): string[] {
   return [
     r.verdict,
     r.summary,
-    ...r.steps.flatMap((s) => [s.name, s.detail]),
+    r.checkedOn,
+    ...r.devices.map((d) => d.label),
+    ...r.steps.flatMap((s) => [s.name, s.detail, ...(s.byDevice ?? []).flatMap((d) => [d.label, d.detail])]),
     ...r.findings.flatMap((f) => [f.title, f.fix, f.evidence]),
     ...r.checkGroups.flatMap((g) => [g.title, ...g.checks.flatMap((c) => [c.label, c.detail])]),
   ].filter((t): t is string => Boolean(t));

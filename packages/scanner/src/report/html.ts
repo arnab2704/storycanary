@@ -1,5 +1,6 @@
 import { SUMMARY_MAX_SENTENCES, SUMMARY_MAX_WORDS } from './summary.js';
-import type { ScanResult } from '../types.js';
+import type { ScanResult, StepResult } from '../types.js';
+import { andList, deviceLabel } from '../devices.js';
 import { BLOCKED_NOTE, CHECK_GROUPS, ownerEvidence, reportVerdict, SAFETY_FOOTER, STATUS_LABEL as BADGE } from './view.js';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -16,7 +17,7 @@ export function renderHtml(r: ScanResult): string {
 </li>`,
     )
     .join('\n');
-  const steps = r.steps
+  const stepList = (list: StepResult[]) => list
     .map(
       (s, i) => `<li class="step ${s.status}">
   <span class="n">${i + 1}</span>
@@ -26,6 +27,11 @@ export function renderHtml(r: ScanResult): string {
 </li>`,
     )
     .join('\n');
+  // One journey per device when several were checked; the findings above already combine them.
+  const steps = r.devices
+    ? r.devices.map((d) => `<h3>${esc(deviceLabel(d.device))}</h3><ul>${stepList(d.steps)}</ul>`).join('\n')
+    : `<ul>${stepList(r.steps)}</ul>`;
+  const devicesChecked = andList((r.devices?.map((d) => d.device) ?? [r.device]).map(deviceLabel));
   const checks = CHECK_GROUPS
     .map(({ category, title }) => {
       const rows = r.checks.filter((c) => c.category === category);
@@ -74,14 +80,14 @@ details.tech td:first-child{width:auto}details.tech code{font:12px/1.4 ui-monosp
 <header>
   <div class="score ${grade}" aria-label="Score ${r.score} out of 100: ${esc(verdict)}">${r.score}</div>
   <div><p class="verdict ${grade}">${esc(verdict)}</p><h1>Store health report: ${esc(host)}</h1>
-  <div class="meta">${esc(new Date(r.startedAt).toUTCString())} · ${r.device} · ${(r.durationMs / 1000).toFixed(0)}s · platform: ${r.platform}</div>
+  <div class="meta">${esc(new Date(r.startedAt).toUTCString())} · ${esc(devicesChecked)} ·${(r.durationMs / 1000).toFixed(0)}s · platform: ${r.platform}</div>
   <p class="summary">${esc(r.summary)}</p></div>
 </header>
 ${r.blocked ? `<div class="partial"><strong>Partial result.</strong> ${esc(BLOCKED_NOTE)}</div>` : ''}
 <h2>What to fix, most important first</h2>
 ${r.findings.length ? `<ul>${findings}</ul>` : '<p>No issues found.</p>'}
 <h2>The shopping journey we tried</h2>
-<ul>${steps}</ul>
+${steps}
 <h2>Other checks</h2>
 ${checks}
 ${technical}
@@ -99,7 +105,9 @@ function renderTechnical(r: ScanResult): string {
   const log = r.aiNavigation ?? [];
   const refused = r.blockedRequests ?? [];
   const tech = [
-    ...r.steps.filter((s) => s.technical).map((s) => [`Step: ${s.name}`, s.technical!]),
+    ...(r.devices ?? [{ device: '', steps: r.steps }]).flatMap((d) =>
+      d.steps.filter((s) => s.technical).map((s) => [`Step: ${s.name}${d.device ? ` (${d.device})` : ''}`, s.technical!]),
+    ),
     ...r.checks.filter((c) => c.technical).map((c) => [`Check: ${c.id}`, c.technical!]),
     ...r.findings.filter((f) => f.technical).map((f) => [`Finding: ${f.id}`, f.technical!]),
   ];

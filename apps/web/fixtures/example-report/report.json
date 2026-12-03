@@ -1,67 +1,373 @@
 {
   "storeUrl": "https://mockthreads.example",
   "platform": "shopify",
-  "startedAt": "2026-12-03T09:38:20.648Z",
-  "durationMs": 13334,
-  "device": "mobile",
+  "startedAt": "2026-12-03T10:46:19.221Z",
+  "durationMs": 7941,
+  "device": "mobile-chrome",
+  "devices": [
+    {
+      "device": "mobile-chrome",
+      "durationMs": 5422,
+      "steps": [
+        {
+          "name": "Home page",
+          "status": "pass",
+          "url": "https://mockthreads.example/",
+          "durationMs": 99,
+          "detail": "Loaded \"Home – Mock Threads\"",
+          "screenshot": "mobile-chrome-01-home-page.png"
+        },
+        {
+          "name": "Find a product",
+          "status": "pass",
+          "url": "https://mockthreads.example/",
+          "durationMs": 106,
+          "detail": "Picked \"Organic Linen Shirt\"",
+          "technical": "https://mockthreads.example/products/linen-shirt",
+          "screenshot": "mobile-chrome-02-find-a-product.png"
+        },
+        {
+          "name": "Search",
+          "status": "pass",
+          "url": "https://mockthreads.example/search?q=Organic&type=product",
+          "durationMs": 69,
+          "detail": "Searching for \"Organic\" found 1 product",
+          "technical": "1 product links on the search page",
+          "screenshot": "mobile-chrome-03-search.png"
+        },
+        {
+          "name": "Product page",
+          "status": "pass",
+          "url": "https://mockthreads.example/products/linen-shirt",
+          "durationMs": 61,
+          "detail": "Price shown: £45.00",
+          "screenshot": "mobile-chrome-04-product-page.png"
+        },
+        {
+          "name": "Add to cart",
+          "status": "pass",
+          "url": "https://mockthreads.example/cart",
+          "durationMs": 83,
+          "detail": "The cart has 1 item",
+          "screenshot": "mobile-chrome-05-add-to-cart.png"
+        },
+        {
+          "name": "Cart",
+          "status": "pass",
+          "url": "https://mockthreads.example/cart",
+          "durationMs": 52,
+          "detail": "Item listed, checkout button visible",
+          "screenshot": "mobile-chrome-06-cart.png"
+        },
+        {
+          "name": "Checkout",
+          "status": "pass",
+          "url": "https://mockthreads.example/checkouts/cn/mock123",
+          "durationMs": 92,
+          "detail": "Checkout loaded with payment section; stopped before entering any details",
+          "screenshot": "mobile-chrome-07-checkout.png"
+        }
+      ],
+      "checks": [
+        {
+          "id": "bot-wall",
+          "category": "ai-readiness",
+          "label": "No security check or \"prove you're human\" puzzle before checkout",
+          "status": "pass"
+        },
+        {
+          "id": "robots-ai",
+          "category": "ai-readiness",
+          "label": "AI assistants are allowed to read your product pages",
+          "status": "fail",
+          "detail": "Not allowed: ChatGPT (browsing for a user), Claude (browsing for a user), Perplexity",
+          "technical": "robots.txt rules for /products/linen-shirt: disallowed for ChatGPT-User, Claude-User, PerplexityBot (Shopify: edit robots.txt.liquid)"
+        },
+        {
+          "id": "jsonld",
+          "category": "ai-readiness",
+          "label": "Your product details are readable by AI assistants (name, price, stock, barcode)",
+          "status": "fail",
+          "detail": "None of your product details are readable",
+          "technical": "No Product JSON-LD on the product page"
+        },
+        {
+          "id": "lcp",
+          "category": "speed-trust",
+          "label": "Your home page shows its main content quickly (on a phone)",
+          "status": "pass",
+          "detail": "Loads in 0.1 seconds (good is under 2.5)",
+          "technical": "LCP 0.1s, median of 3 loads: 0.1s, 0.1s, 0.1s (mobile-chrome)"
+        },
+        {
+          "id": "shipping-early",
+          "category": "speed-trust",
+          "label": "Shipping cost shown before checkout",
+          "status": "pass"
+        },
+        {
+          "id": "trust-links",
+          "category": "speed-trust",
+          "label": "Returns policy and contact details linked from the home page",
+          "status": "fail"
+        },
+        {
+          "id": "console",
+          "category": "speed-trust",
+          "label": "No hidden page errors while shopping",
+          "status": "pass"
+        }
+      ],
+      "findings": [
+        {
+          "id": "robots-ai",
+          "category": "ai-readiness",
+          "severity": "high",
+          "title": "Your store tells 3 AI shopping assistants not to read your products",
+          "fix": "These assistants are not allowed to read your product pages: ChatGPT (browsing for a user), Claude (browsing for a user), Perplexity. If you want them to recommend your products, ask your developer or theme provider to allow these assistants.",
+          "evidence": "Your store's instructions for AI assistants, checked for your product pages",
+          "technical": "robots.txt rules for /products/linen-shirt: disallowed for ChatGPT-User, Claude-User, PerplexityBot (Shopify: edit robots.txt.liquid)"
+        },
+        {
+          "id": "jsonld",
+          "category": "ai-readiness",
+          "severity": "high",
+          "title": "AI assistants cannot read your product details",
+          "fix": "AI assistants have to guess your price and stock, because your product pages don't list them in a form they can read. Update to a current Shopify theme, or ask your developer to add product details for AI assistants.",
+          "evidence": "Checked on your product page",
+          "technical": "No Product JSON-LD on the product page"
+        },
+        {
+          "id": "trust-links",
+          "category": "speed-trust",
+          "severity": "low",
+          "title": "No returns policy and contact details linked from your home page",
+          "fix": "Shoppers and AI assistants look for returns policy and contact details before trusting a new shop. Add links in your footer.",
+          "evidence": "Home page links"
+        }
+      ],
+      "metrics": {
+        "pageWeightKb": 1,
+        "lcpMs": 80,
+        "lcpSamplesMs": [
+          80,
+          72,
+          80
+        ]
+      },
+      "score": 67,
+      "blocked": false
+    },
+    {
+      "device": "desktop-chrome",
+      "durationMs": 2245,
+      "steps": [
+        {
+          "name": "Home page",
+          "status": "pass",
+          "url": "https://mockthreads.example/",
+          "durationMs": 104,
+          "detail": "Loaded \"Home – Mock Threads\"",
+          "screenshot": "desktop-chrome-01-home-page.png"
+        },
+        {
+          "name": "Find a product",
+          "status": "pass",
+          "url": "https://mockthreads.example/",
+          "durationMs": 91,
+          "detail": "Picked \"Organic Linen Shirt\"",
+          "technical": "https://mockthreads.example/products/linen-shirt",
+          "screenshot": "desktop-chrome-02-find-a-product.png"
+        },
+        {
+          "name": "Search",
+          "status": "pass",
+          "url": "https://mockthreads.example/search?q=Organic&type=product",
+          "durationMs": 58,
+          "detail": "Searching for \"Organic\" found 1 product",
+          "technical": "1 product links on the search page",
+          "screenshot": "desktop-chrome-03-search.png"
+        },
+        {
+          "name": "Product page",
+          "status": "pass",
+          "url": "https://mockthreads.example/products/linen-shirt",
+          "durationMs": 53,
+          "detail": "Price shown: £45.00",
+          "screenshot": "desktop-chrome-04-product-page.png"
+        },
+        {
+          "name": "Add to cart",
+          "status": "pass",
+          "url": "https://mockthreads.example/cart",
+          "durationMs": 73,
+          "detail": "The cart has 1 item",
+          "screenshot": "desktop-chrome-05-add-to-cart.png"
+        },
+        {
+          "name": "Cart",
+          "status": "pass",
+          "url": "https://mockthreads.example/cart",
+          "durationMs": 56,
+          "detail": "Item listed, checkout button visible",
+          "screenshot": "desktop-chrome-06-cart.png"
+        },
+        {
+          "name": "Checkout",
+          "status": "pass",
+          "url": "https://mockthreads.example/checkouts/cn/mock123",
+          "durationMs": 143,
+          "detail": "Checkout loaded with payment section; stopped before entering any details",
+          "screenshot": "desktop-chrome-07-checkout.png"
+        }
+      ],
+      "checks": [
+        {
+          "id": "bot-wall",
+          "category": "ai-readiness",
+          "label": "No security check or \"prove you're human\" puzzle before checkout",
+          "status": "pass"
+        },
+        {
+          "id": "robots-ai",
+          "category": "ai-readiness",
+          "label": "AI assistants are allowed to read your product pages",
+          "status": "fail",
+          "detail": "Not allowed: ChatGPT (browsing for a user), Claude (browsing for a user), Perplexity",
+          "technical": "robots.txt rules for /products/linen-shirt: disallowed for ChatGPT-User, Claude-User, PerplexityBot (Shopify: edit robots.txt.liquid)"
+        },
+        {
+          "id": "jsonld",
+          "category": "ai-readiness",
+          "label": "Your product details are readable by AI assistants (name, price, stock, barcode)",
+          "status": "fail",
+          "detail": "None of your product details are readable",
+          "technical": "No Product JSON-LD on the product page"
+        },
+        {
+          "id": "lcp",
+          "category": "speed-trust",
+          "label": "Your home page shows its main content quickly (on a computer)",
+          "status": "pass",
+          "detail": "Loads in 0.1 seconds (good is under 2.5)",
+          "technical": "LCP 0.1s, 1 load (desktop-chrome)"
+        },
+        {
+          "id": "shipping-early",
+          "category": "speed-trust",
+          "label": "Shipping cost shown before checkout",
+          "status": "pass"
+        },
+        {
+          "id": "trust-links",
+          "category": "speed-trust",
+          "label": "Returns policy and contact details linked from the home page",
+          "status": "fail"
+        },
+        {
+          "id": "console",
+          "category": "speed-trust",
+          "label": "No hidden page errors while shopping",
+          "status": "pass"
+        }
+      ],
+      "findings": [
+        {
+          "id": "robots-ai",
+          "category": "ai-readiness",
+          "severity": "high",
+          "title": "Your store tells 3 AI shopping assistants not to read your products",
+          "fix": "These assistants are not allowed to read your product pages: ChatGPT (browsing for a user), Claude (browsing for a user), Perplexity. If you want them to recommend your products, ask your developer or theme provider to allow these assistants.",
+          "evidence": "Your store's instructions for AI assistants, checked for your product pages",
+          "technical": "robots.txt rules for /products/linen-shirt: disallowed for ChatGPT-User, Claude-User, PerplexityBot (Shopify: edit robots.txt.liquid)"
+        },
+        {
+          "id": "jsonld",
+          "category": "ai-readiness",
+          "severity": "high",
+          "title": "AI assistants cannot read your product details",
+          "fix": "AI assistants have to guess your price and stock, because your product pages don't list them in a form they can read. Update to a current Shopify theme, or ask your developer to add product details for AI assistants.",
+          "evidence": "Checked on your product page",
+          "technical": "No Product JSON-LD on the product page"
+        },
+        {
+          "id": "trust-links",
+          "category": "speed-trust",
+          "severity": "low",
+          "title": "No returns policy and contact details linked from your home page",
+          "fix": "Shoppers and AI assistants look for returns policy and contact details before trusting a new shop. Add links in your footer.",
+          "evidence": "Home page links"
+        }
+      ],
+      "metrics": {
+        "pageWeightKb": 1,
+        "lcpMs": 64,
+        "lcpSamplesMs": [
+          64
+        ]
+      },
+      "score": 67,
+      "blocked": false
+    }
+  ],
   "steps": [
     {
       "name": "Home page",
       "status": "pass",
       "url": "https://mockthreads.example/",
-      "durationMs": 91,
+      "durationMs": 99,
       "detail": "Loaded \"Home – Mock Threads\"",
-      "screenshot": "01-home-page.png"
+      "screenshot": "mobile-chrome-01-home-page.png"
     },
     {
       "name": "Find a product",
       "status": "pass",
       "url": "https://mockthreads.example/",
-      "durationMs": 95,
+      "durationMs": 106,
       "detail": "Picked \"Organic Linen Shirt\"",
       "technical": "https://mockthreads.example/products/linen-shirt",
-      "screenshot": "02-find-a-product.png"
+      "screenshot": "mobile-chrome-02-find-a-product.png"
     },
     {
       "name": "Search",
       "status": "pass",
       "url": "https://mockthreads.example/search?q=Organic&type=product",
-      "durationMs": 64,
+      "durationMs": 69,
       "detail": "Searching for \"Organic\" found 1 product",
       "technical": "1 product links on the search page",
-      "screenshot": "03-search.png"
+      "screenshot": "mobile-chrome-03-search.png"
     },
     {
       "name": "Product page",
       "status": "pass",
       "url": "https://mockthreads.example/products/linen-shirt",
-      "durationMs": 58,
+      "durationMs": 61,
       "detail": "Price shown: £45.00",
-      "screenshot": "04-product-page.png"
+      "screenshot": "mobile-chrome-04-product-page.png"
     },
     {
       "name": "Add to cart",
       "status": "pass",
       "url": "https://mockthreads.example/cart",
-      "durationMs": 97,
+      "durationMs": 83,
       "detail": "The cart has 1 item",
-      "screenshot": "05-add-to-cart.png"
+      "screenshot": "mobile-chrome-05-add-to-cart.png"
     },
     {
       "name": "Cart",
       "status": "pass",
       "url": "https://mockthreads.example/cart",
-      "durationMs": 48,
+      "durationMs": 52,
       "detail": "Item listed, checkout button visible",
-      "screenshot": "06-cart.png"
+      "screenshot": "mobile-chrome-06-cart.png"
     },
     {
       "name": "Checkout",
       "status": "pass",
       "url": "https://mockthreads.example/checkouts/cn/mock123",
-      "durationMs": 109,
+      "durationMs": 92,
       "detail": "Checkout loaded with payment section; stopped before entering any details",
-      "screenshot": "07-checkout.png"
+      "screenshot": "mobile-chrome-07-checkout.png"
     }
   ],
   "checks": [
@@ -93,7 +399,7 @@
       "label": "Your home page shows its main content quickly (on a phone)",
       "status": "pass",
       "detail": "Loads in 0.1 seconds (good is under 2.5)",
-      "technical": "LCP 0.1s, median of 3 loads: 0.3s, 0.1s, 0.1s (mobile)"
+      "technical": "LCP 0.1s, median of 3 loads: 0.1s, 0.1s, 0.1s (mobile-chrome)"
     },
     {
       "id": "shipping-early",
@@ -112,6 +418,14 @@
       "category": "speed-trust",
       "label": "No hidden page errors while shopping",
       "status": "pass"
+    },
+    {
+      "id": "lcp",
+      "category": "speed-trust",
+      "label": "Your home page shows its main content quickly (on a computer)",
+      "status": "pass",
+      "detail": "Loads in 0.1 seconds (good is under 2.5)",
+      "technical": "LCP 0.1s, 1 load (desktop-chrome)"
     }
   ],
   "findings": [
@@ -122,7 +436,11 @@
       "title": "Your store tells 3 AI shopping assistants not to read your products",
       "fix": "These assistants are not allowed to read your product pages: ChatGPT (browsing for a user), Claude (browsing for a user), Perplexity. If you want them to recommend your products, ask your developer or theme provider to allow these assistants.",
       "evidence": "Your store's instructions for AI assistants, checked for your product pages",
-      "technical": "robots.txt rules for /products/linen-shirt: disallowed for ChatGPT-User, Claude-User, PerplexityBot (Shopify: edit robots.txt.liquid)"
+      "technical": "robots.txt rules for /products/linen-shirt: disallowed for ChatGPT-User, Claude-User, PerplexityBot (Shopify: edit robots.txt.liquid)",
+      "devices": [
+        "mobile-chrome",
+        "desktop-chrome"
+      ]
     },
     {
       "id": "jsonld",
@@ -131,7 +449,11 @@
       "title": "AI assistants cannot read your product details",
       "fix": "AI assistants have to guess your price and stock, because your product pages don't list them in a form they can read. Update to a current Shopify theme, or ask your developer to add product details for AI assistants.",
       "evidence": "Checked on your product page",
-      "technical": "No Product JSON-LD on the product page"
+      "technical": "No Product JSON-LD on the product page",
+      "devices": [
+        "mobile-chrome",
+        "desktop-chrome"
+      ]
     },
     {
       "id": "trust-links",
@@ -139,16 +461,20 @@
       "severity": "low",
       "title": "No returns policy and contact details linked from your home page",
       "fix": "Shoppers and AI assistants look for returns policy and contact details before trusting a new shop. Add links in your footer.",
-      "evidence": "Home page links"
+      "evidence": "Home page links",
+      "devices": [
+        "mobile-chrome",
+        "desktop-chrome"
+      ]
     }
   ],
   "metrics": {
     "pageWeightKb": 1,
-    "lcpMs": 56,
+    "lcpMs": 80,
     "lcpSamplesMs": [
-      296,
-      56,
-      52
+      80,
+      72,
+      80
     ]
   },
   "score": 67,

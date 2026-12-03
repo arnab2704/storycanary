@@ -1,5 +1,9 @@
 import type { SummaryClient } from './report/summary.js';
 import type { UnsafeReason, UrlGuard } from './guard/url-guard.js';
+import type { DeviceId } from './devices.js';
+
+/** A device profile, or the names used before profiles existed ("mobile" is now mobile-chrome). */
+export type DeviceName = DeviceId | 'mobile' | 'desktop';
 
 /** Every step and check ends in exactly one of these. "blocked" is never reported as a broken store. */
 export type Status = 'pass' | 'fail' | 'blocked' | 'skipped';
@@ -33,6 +37,8 @@ export interface Finding {
   evidence?: string;
   /** Developer-only: the technical evidence (file names, raw errors). Shown only in Technical details. */
   technical?: string;
+  /** Multi-device scans: the devices it was seen on. When not all of them, the title says "only on …". */
+  devices?: DeviceId[];
 }
 
 export interface CheckResult {
@@ -50,7 +56,13 @@ export interface ScanResult {
   platform: 'shopify' | 'unknown';
   startedAt: string;
   durationMs: number;
-  device: 'desktop' | 'mobile';
+  /** The first device scanned. */
+  device: DeviceName;
+  /**
+   * Present when more than one device was scanned: each device's own result, in the order scanned. The top-level
+   * steps, checks and findings then combine them (the worse result for each step; findings say which devices).
+   */
+  devices?: DeviceRun[];
   steps: StepResult[];
   checks: CheckResult[];
   findings: Finding[];
@@ -73,11 +85,26 @@ export interface ScanResult {
   blockedRequests?: BlockedRequest[];
 }
 
+/** One device's part of a multi-device scan. */
+export interface DeviceRun {
+  device: DeviceId;
+  durationMs: number;
+  steps: StepResult[];
+  checks: CheckResult[];
+  findings: Finding[];
+  metrics: ScanResult['metrics'];
+  score: number;
+  blocked: boolean;
+}
+
 export interface ScanOptions {
   storeUrl: string;
   outDir: string;
-  device: 'desktop' | 'mobile';
-  /** Overall budget for one scan. */
+  /** One device (default mobile-chrome). Ignored when `devices` is given. */
+  device?: DeviceName;
+  /** Devices to scan, one after another (never in parallel), into one report. */
+  devices?: DeviceId[];
+  /** Time budget for each device. */
   timeoutMs: number;
   headless: boolean;
   /** Optional search term; defaults to a word from the first product title. */
@@ -90,7 +117,7 @@ export interface ScanOptions {
   aiNav?: boolean;
   /** How long to wait for a price, button or link to appear before calling it missing. Default 5000. */
   elementTimeoutMs?: number;
-  /** Home-page loads used for the speed measurement (median). Default 3. */
+  /** Home-page loads used for the speed measurement (median) on the first device. Default 3; other devices get 1. */
   lcpSamples?: number;
   /** Replaces the Anthropic client for the summary; used by tests. */
   summaryClient?: SummaryClient;
@@ -108,6 +135,8 @@ export interface ScanOptions {
 
 export interface ScanProgress {
   step: string;
+  /** Which device, in a multi-device scan. */
+  device?: DeviceId;
   status: Status | 'running';
   /** Owner-facing detail, once the step has finished. */
   detail?: string;
