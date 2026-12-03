@@ -33,10 +33,19 @@ export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const siteHost = (ctx: EmailContext) => new URL(ctx.baseUrl).host;
 export const reportUrl = (ctx: EmailContext, scanId: string) => `${ctx.baseUrl}/r/${encodeURIComponent(scanId)}`;
 export const privacyUrl = (ctx: EmailContext) => `${ctx.baseUrl}/privacy`;
+/** The leave page: opening it changes nothing; its buttons do ("Leave the list", "Stop all emails"). */
 export const leaveUrl = (ctx: EmailContext, token: string) => `${ctx.baseUrl}/leave/${encodeURIComponent(token)}`;
+/** Where mail apps' own "Unsubscribe" button POSTs (RFC 8058). A GET there only shows the leave page. */
+export const unsubscribeUrl = (ctx: EmailContext, token: string) => `${ctx.baseUrl}/api/leave/${encodeURIComponent(token)}`;
 
-/** One-click leave (RFC 8058): mail apps show an "Unsubscribe" button that POSTs to the link. */
-const listUnsubscribe = (url: string) => ({ 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
+/** One-click leave for mail apps (RFC 8058): List-Unsubscribe plus List-Unsubscribe-Post, handled by a POST. */
+const listUnsubscribe = (ctx: EmailContext, token: string) => ({
+  'List-Unsubscribe': `<${unsubscribeUrl(ctx, token)}>`,
+  'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+});
+
+export const LIST_SECTION_TITLE = "You're on the early-access list for daily checks";
+const LIST_SECTION_TEXT = "We'll email you when daily checks are ready, with the price before anything starts. Nothing is charged and nothing runs until you say yes.";
 
 function layout(ctx: EmailContext, opts: { title: string; preheader: string; body: string; footer: string }): string {
   const logo = ctx.logoUrl
@@ -88,15 +97,28 @@ ${saw ? `<div style="margin:0 0 6px;color:${QUIET}"><strong style="color:${INK}"
 </td></tr></table>`;
 }
 
-/** The report email: everything in the report (it unlocks all findings), and a button to the full report. */
-export function reportEmail(r: OwnerReport, input: { to: string; scanId: string; leaveToken?: string }, ctx: EmailContext): OutgoingEmail {
+/**
+ * The report email: everything in the report (it unlocks all findings), and a button to the full report.
+ * With `listToken` (the address is on the daily-checks list) it also confirms the list, with a leave link,
+ * so ticking the box means one email, not two.
+ */
+export function reportEmail(r: OwnerReport, input: { to: string; scanId: string; listToken?: string }, ctx: EmailContext): OutgoingEmail {
   const subject = `Your store check: ${r.score}/100 — ${r.host}`;
   const tone = TONE[r.grade];
   const url = reportUrl(ctx, input.scanId);
   const findingsHtml = r.findings.length
     ? `<h2 style="margin:28px 0 12px;font-size:19px">What to fix, most important first (${r.findings.length})</h2>${r.findings.map(finding).join('\n')}`
     : `<p style="margin:24px 0 0">We didn't find anything to fix. Nice work.</p>`;
-  const leave = input.leaveToken ? leaveUrl(ctx, input.leaveToken) : undefined;
+  const leave = input.listToken ? leaveUrl(ctx, input.listToken) : undefined;
+  const listHtml = leave
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0;background:#f4f6f8;border-radius:8px"><tr><td style="padding:14px 16px">
+<div style="font-weight:700;margin:0 0 4px">${esc(LIST_SECTION_TITLE)}</div>
+<div style="margin:0 0 4px">${esc(LIST_SECTION_TEXT)}</div>
+<div>Reply STOP or <a href="${esc(leave)}">click here to leave</a>.</div>
+</td></tr></table>`
+    : `<p style="margin:0">${esc(DAILY_CHECKS_LINE)}</p>`;
+  const why = `Sent by ${ctx.operator} because you asked us to email you this report about ${r.host} on ${siteHost(ctx)}.`;
+  const whyMore = leave ? " You're also on the early-access list for daily checks." : " You won't get other emails unless you join the list for daily checks.";
 
   const html = layout(ctx, {
     title: subject,
@@ -111,11 +133,10 @@ export function reportEmail(r: OwnerReport, input: { to: string; scanId: string;
 ${r.blocked ? `<p style="margin:16px 0 0;padding:12px 14px;background:#efedfd;border-radius:8px;color:#3d348f">${esc(BLOCKED_NOTE)}</p>` : ''}
 ${findingsHtml}
 ${button(url, 'See your full report')}
-<p style="margin:0">${esc(DAILY_CHECKS_LINE)}</p>`,
-    footer: `<p style="margin:0 0 8px">Sent by ${esc(ctx.operator)} because you asked us to email you this report about ${esc(r.host)} on ${esc(siteHost(ctx))}. You won't get other emails unless you join the list for daily checks.</p>
-${leave ? `<p style="margin:0 0 8px">You're on the early-access list for daily checks. <a href="${esc(leave)}" style="color:${QUIET}">Leave the list</a></p>` : ''}
+${listHtml}`,
+    footer: `<p style="margin:0 0 8px">${esc(why + whyMore)}</p>
 <p style="margin:0 0 8px">${esc(SAFETY_FOOTER)}</p>
-<p style="margin:0"><a href="${esc(privacyUrl(ctx))}" style="color:${QUIET}">Privacy policy</a></p>`,
+<p style="margin:0">${leave ? `<a href="${esc(leave)}" style="color:${QUIET}">Leave the list or stop all emails</a> · ` : ''}<a href="${esc(privacyUrl(ctx))}" style="color:${QUIET}">Privacy policy</a></p>`,
   });
 
   const text = [
@@ -140,20 +161,23 @@ ${leave ? `<p style="margin:0 0 8px">You're on the early-access list for daily c
       : ["We didn't find anything to fix. Nice work.", '']),
     `See your full report: ${url}`,
     '',
-    DAILY_CHECKS_LINE,
+    ...(leave ? [`${LIST_SECTION_TITLE.toUpperCase()}`, LIST_SECTION_TEXT, `Reply STOP or click here to leave: ${leave}`] : [DAILY_CHECKS_LINE]),
     '',
     '--',
-    `Sent by ${ctx.operator} because you asked us to email you this report about ${r.host} on ${siteHost(ctx)}. You won't get other emails unless you join the list for daily checks.`,
-    ...(leave ? [`You're on the early-access list for daily checks. Leave the list: ${leave}`] : []),
+    why + whyMore,
     SAFETY_FOOTER,
+    ...(leave ? [`Leave the list or stop all emails: ${leave}`] : []),
     `Privacy policy: ${privacyUrl(ctx)}`,
     '',
   ].join('\n');
 
-  return { kind: 'report', to: input.to, subject, html, text, ...(leave ? { headers: listUnsubscribe(leave) } : {}) };
+  return { kind: 'report', to: input.to, subject, html, text, ...(input.listToken ? { headers: listUnsubscribe(ctx, input.listToken) } : {}) };
 }
 
-/** Sent once, when an address joins the daily-checks list. */
+/**
+ * The separate list confirmation, only for someone who joins without a report email going out
+ * (normally the confirmation is part of the report email).
+ */
 export function waitlistConfirmEmail(input: { to: string; host: string; leaveToken: string }, ctx: EmailContext): OutgoingEmail {
   const leave = leaveUrl(ctx, input.leaveToken);
   const html = layout(ctx, {
@@ -163,7 +187,7 @@ export function waitlistConfirmEmail(input: { to: string; host: string; leaveTok
 <p style="margin:0 0 12px">You're on the early-access list for daily checks. Reply STOP or <a href="${esc(leave)}">click here to leave</a>.</p>
 <p style="margin:0">We'll email you when daily checks are ready for ${esc(input.host)}, with the price before anything starts. We won't charge you or check your store every day until you say yes.</p>`,
     footer: `<p style="margin:0 0 8px">Sent by ${esc(ctx.operator)} because you ticked "check my store every day" on your report on ${esc(siteHost(ctx))}.</p>
-<p style="margin:0"><a href="${esc(leave)}" style="color:${QUIET}">Leave the list</a> · <a href="${esc(privacyUrl(ctx))}" style="color:${QUIET}">Privacy policy</a></p>`,
+<p style="margin:0"><a href="${esc(leave)}" style="color:${QUIET}">Leave the list or stop all emails</a> · <a href="${esc(privacyUrl(ctx))}" style="color:${QUIET}">Privacy policy</a></p>`,
   });
   const text = [
     "You're on the list",
@@ -174,9 +198,9 @@ export function waitlistConfirmEmail(input: { to: string; host: string; leaveTok
     '',
     '--',
     `Sent by ${ctx.operator} because you ticked "check my store every day" on your report on ${siteHost(ctx)}.`,
-    `Leave the list: ${leave}`,
+    `Leave the list or stop all emails: ${leave}`,
     `Privacy policy: ${privacyUrl(ctx)}`,
     '',
   ].join('\n');
-  return { kind: 'waitlist-confirm', to: input.to, subject: WAITLIST_CONFIRM_SUBJECT, html, text, headers: listUnsubscribe(leave) };
+  return { kind: 'waitlist-confirm', to: input.to, subject: WAITLIST_CONFIRM_SUBJECT, html, text, headers: listUnsubscribe(ctx, input.leaveToken) };
 }

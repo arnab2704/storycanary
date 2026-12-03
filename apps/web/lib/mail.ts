@@ -1,6 +1,7 @@
 /**
  * Email rules in one place, in front of whichever EmailSender is configured:
- * - never email an address that has left the daily-checks list;
+ * - list emails never go to an address that left the daily-checks list; no email at all goes to an address that
+ *   chose "Stop all emails from StoreCanary". A report email someone asks for still goes after leaving the list;
  * - at most EMAIL_LIMITS.perAddress emails to one address and EMAIL_LIMITS.perIp for one visitor IP in 24 hours;
  * - every attempt is logged (masked address, result, the driver's id or error), never the email's body.
  */
@@ -10,7 +11,7 @@ import { EMAIL_LIMITS } from './config';
 import { emailHash, maskEmail } from './email/address';
 import { reportEmail, waitlistConfirmEmail, type EmailContext } from './email/templates';
 import type { EmailSender, OutgoingEmail } from './email/types';
-import type { EmailStatus, MailStore } from './store';
+import type { EmailStatus, MailStore, SuppressionScope } from './store';
 
 export type SendOutcome = EmailStatus;
 
@@ -32,20 +33,23 @@ export class MailService {
     this.log = deps.log ?? ((l) => console.log(l));
   }
 
-  /** The report email, with every finding (the email unlocks everything). */
-  sendReport(input: { scanId: string; to: string; ip: string; report: ScanResult; leaveToken?: string }): Promise<SendOutcome> {
+  /**
+   * The report email, with every finding (the email unlocks everything). With `listToken` (the address is on the
+   * daily-checks list) it includes the list confirmation and leave link.
+   */
+  sendReport(input: { scanId: string; to: string; ip: string; report: ScanResult; listToken?: string }): Promise<SendOutcome> {
     const r = ownerReport(input.report, { unlocked: true });
-    return this.deliver(reportEmail(r, { to: input.to, scanId: input.scanId, leaveToken: input.leaveToken }, this.deps.ctx), input);
+    return this.deliver(reportEmail(r, { to: input.to, scanId: input.scanId, listToken: input.listToken }, this.deps.ctx), input);
   }
 
-  /** Sent once, when an address first joins the daily-checks list. */
+  /** The separate list confirmation: only when someone joins the list without a report email going out. */
   sendWaitlistConfirmation(input: { scanId: string; to: string; ip: string; host: string; leaveToken: string }): Promise<SendOutcome> {
     return this.deliver(waitlistConfirmEmail({ to: input.to, host: input.host, leaveToken: input.leaveToken }, this.deps.ctx), input);
   }
 
-  /** The one-click leave link. False when the token is unknown (or was already used). */
-  leave(token: string): boolean {
-    return this.deps.store.leaveByToken(token, this.now());
+  /** The leave page's buttons and mail apps' one-click unsubscribe (POST only). False for an unknown token. */
+  leave(token: string, scope: SuppressionScope): boolean {
+    return this.deps.store.leaveByToken(token, scope, this.now());
   }
 
   private async deliver(email: OutgoingEmail, meta: { scanId: string; ip: string }): Promise<SendOutcome> {
@@ -57,7 +61,10 @@ export class MailService {
     let status: SendOutcome;
     let providerId: string | undefined;
     let error: string | undefined;
-    if (store.hasLeft(email.to)) {
+    const stops = store.stops(email.to);
+    if (stops.all) {
+      status = 'stopped-all';
+    } else if (email.kind !== 'report' && stops.list) {
       status = 'left-list';
     } else if (
       store.emailsSince({ toHash }, now - EMAIL_LIMITS.perAddress.windowMs) >= EMAIL_LIMITS.perAddress.max ||

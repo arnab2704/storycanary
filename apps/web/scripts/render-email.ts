@@ -22,7 +22,7 @@ if (given) {
   pages.push({ name: path.basename(given, '.html'), html: readFileSync(path.resolve(given), 'utf8') });
 } else {
   const r = ownerReport(await loadExampleReport(), { unlocked: true });
-  pages.push({ name: 'report-email', html: reportEmail(r, { to: 'owner@mockthreads.example', scanId: 'example', leaveToken: 'preview-token-123' }, ctx).html });
+  pages.push({ name: 'report-email', html: reportEmail(r, { to: 'owner@mockthreads.example', scanId: 'example', listToken: 'preview-token-123' }, ctx).html });
   pages.push({ name: 'waitlist-confirm-email', html: waitlistConfirmEmail({ to: 'owner@mockthreads.example', host: r.host, leaveToken: 'preview-token-123' }, ctx).html });
 }
 

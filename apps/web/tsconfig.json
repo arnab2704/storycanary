@@ -17,7 +17,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "allowJs": false,
-    "incremental": true,
+    "incremental": false,
     "types": [
       "node"
     ],

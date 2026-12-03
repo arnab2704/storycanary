@@ -5,8 +5,8 @@ export const dynamic = 'force-dynamic';
 
 /**
  * The report's email form: { email, daily }. Stores the report email, unlocks the full report in this browser
- * and emails the report (lib/mail.ts applies the limits). With daily: true it also adds a waitlist sign-up and,
- * the first time an address joins, sends the confirmation email with its leave link.
+ * and emails the report (lib/mail.ts applies the limits). With daily: true it also adds a waitlist sign-up; the
+ * list confirmation and leave link are part of the report email, so ticking the box means one email.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const id = (await params).id;
@@ -17,9 +17,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!r.ok) return Response.json({ message: r.message }, { status: 400 });
 
   const report = await loadReport(id);
-  const emailed = report ? await mail.sendReport({ scanId: id, to: r.email, ip, report, leaveToken: r.leaveToken }) : 'failed';
-  if (r.newOnList && r.leaveToken) {
-    await mail.sendWaitlistConfirmation({ scanId: id, to: r.email, ip, host: new URL(store.get(id)!.storeUrl).host, leaveToken: r.leaveToken });
+  let emailed;
+  if (report) {
+    emailed = await mail.sendReport({ scanId: id, to: r.email, ip, report, listToken: r.leaveToken });
+  } else {
+    emailed = 'failed' as const;
+    // No report email can go out (the report files are missing), so confirm the list on its own.
+    if (r.joinedWaitlist && r.leaveToken) await mail.sendWaitlistConfirmation({ scanId: id, to: r.email, ip, host: new URL(store.get(id)!.storeUrl).host, leaveToken: r.leaveToken });
   }
 
   const res = Response.json({ ok: true, joinedWaitlist: r.joinedWaitlist, emailed });

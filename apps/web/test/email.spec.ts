@@ -11,7 +11,7 @@ import path from 'node:path';
 import { UrlGuard } from '@storecanary/scanner/guard';
 import { ownerReport } from '@storecanary/scanner/view';
 import type { ScanResult } from '@storecanary/scanner/types';
-import { CONSENT_VERSION, EMAIL_LIMITS } from '../lib/config';
+import { CONSENT_VERSION, EMAIL_LIMITS, PRIVACY_NOTICE_VERSION, WAITLIST_OFFER_VERSION } from '../lib/config';
 import { createSender } from '../lib/email';
 import { emailHash, maskEmail } from '../lib/email/address';
 import { DevSender } from '../lib/email/dev-sender';
@@ -104,12 +104,19 @@ test.describe('the report email', () => {
     expect(e.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;x&quot;');
   });
 
-  test('on the list: the footer has the leave link and the one-click unsubscribe headers; otherwise neither', () => {
+  test('box ticked: one email. The list confirmation is a section of the report email, with the leave link and one-click unsubscribe', () => {
     expect(email.headers).toBeUndefined();
-    expect(email.text).not.toContain('Leave the list');
-    const listed = reportEmail(r, { to: 'owner@shop.example', scanId: 'scana', leaveToken: 'tok_1234567890' }, CTX);
-    expect(listed.text).toContain('Leave the list: https://storecanary.example/leave/tok_1234567890');
-    expect(listed.headers).toEqual({ 'List-Unsubscribe': '<https://storecanary.example/leave/tok_1234567890>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
+    expect(email.text).not.toContain('early-access list');
+    expect(email.text).not.toContain('/leave/');
+    const listed = reportEmail(r, { to: 'owner@shop.example', scanId: 'scana', listToken: 'tok_1234567890' }, CTX);
+    expect(listed.html).toContain('You&#39;re on the early-access list for daily checks');
+    expect(listed.text).toContain("YOU'RE ON THE EARLY-ACCESS LIST FOR DAILY CHECKS");
+    expect(listed.text).toContain('Reply STOP or click here to leave: https://storecanary.example/leave/tok_1234567890');
+    expect(listed.html).toContain('Reply STOP or <a href="https://storecanary.example/leave/tok_1234567890">click here to leave</a>');
+    expect(listed.text).not.toContain(DAILY_CHECKS_LINE); // already on the list: no "want daily checks?"
+    expect(listed.text).toContain('Leave the list or stop all emails: https://storecanary.example/leave/tok_1234567890');
+    // Mail apps' "Unsubscribe" button POSTs to the API endpoint; the visible link opens the leave page.
+    expect(listed.headers).toEqual({ 'List-Unsubscribe': '<https://storecanary.example/api/leave/tok_1234567890>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
   });
 
   test('no jargon', async () => {
@@ -119,12 +126,12 @@ test.describe('the report email', () => {
   });
 });
 
-test('the daily-checks confirmation: the agreed sentence, a leave link and one-click unsubscribe', () => {
+test('the separate confirmation (only when no report email goes out): the agreed sentence, a leave link and one-click unsubscribe', () => {
   const e = waitlistConfirmEmail({ to: 'owner@shop.example', host: 'mockthreads.example', leaveToken: 'tok_1234567890' }, CTX);
   expect(e.subject).toBe("You're on the early-access list for daily checks");
   expect(e.text).toContain("You're on the early-access list for daily checks. Reply STOP or click here to leave: https://storecanary.example/leave/tok_1234567890");
   expect(e.html).toContain('Reply STOP or <a href="https://storecanary.example/leave/tok_1234567890">click here to leave</a>');
-  expect(e.headers!['List-Unsubscribe']).toBe('<https://storecanary.example/leave/tok_1234567890>');
+  expect(e.headers!['List-Unsubscribe']).toBe('<https://storecanary.example/api/leave/tok_1234567890>');
   expect(e.text).toContain('Sent by [Operator]');
   expect(e.text).toContain('https://storecanary.example/privacy');
 });
@@ -168,57 +175,112 @@ test.describe('limits', () => {
   });
 });
 
-test.describe('leaving the list', () => {
-  test('ticking the box: one confirmation token per address; the leave link removes every sign-up, once', async () => {
-    const { store, scans, mail } = setup();
+test.describe('leaving', () => {
+  test('one leave token per address, the same in every email; a token is never removed by just existing', () => {
+    const { store, scans } = setup();
     const first = scans.addLead('scana', 'Owner@shop.example', '203.0.113.7', { daily: true });
-    expect(first).toMatchObject({ ok: true, joinedWaitlist: true, newOnList: true, leaveToken: expect.stringMatching(/^[\w-]{24}$/) });
-    const again = scans.addLead('scana', 'owner@shop.example', '203.0.113.7', { daily: true });
-    expect(again).toMatchObject({ ok: true, joinedWaitlist: true, newOnList: false }); // no second confirmation
-    const token = (first as { leaveToken: string }).leaveToken;
-    expect((again as { leaveToken: string }).leaveToken).toBe(token);
-    const notTicked = scans.addLead('scana', 'nobody@shop.example', '203.0.113.7', {});
-    expect(notTicked).toMatchObject({ joinedWaitlist: false, newOnList: false });
-    expect(notTicked).not.toHaveProperty('leaveToken');
-
+    expect(first).toMatchObject({ ok: true, joinedWaitlist: true, onList: true, leaveToken: expect.stringMatching(/^[\w-]{24}$/) });
+    const again = scans.addLead('scana', 'owner@shop.example', '203.0.113.7', {}); // not ticked, but still on the list
+    expect(again).toMatchObject({ joinedWaitlist: false, onList: true, leaveToken: (first as { leaveToken: string }).leaveToken });
+    const notOnList = scans.addLead('scana', 'nobody@shop.example', '203.0.113.7', {});
+    expect(notOnList).toMatchObject({ joinedWaitlist: false, onList: false });
+    expect(notOnList).not.toHaveProperty('leaveToken');
+    expect(store.knownLeaveToken((first as { leaveToken: string }).leaveToken)).toBe(true);
     expect(store.waitlist()).toHaveLength(1);
-    expect(mail.leave(token)).toBe(true);
-    expect(store.waitlist()).toEqual([]);
-    expect(store.hasLeft('OWNER@shop.example')).toBe(true);
-    expect(mail.leave(token)).toBe(false); // already used
-    expect(mail.leave('not-a-real-token-123')).toBe(false);
   });
 
-  test('an address that left is never emailed again, and ticking the box again does not put it back', async () => {
+  test('"Leave the list" stops list emails only: a report the person asks for later is still sent', async () => {
     const { store, scans, mail, sender } = setup();
     const r = scans.addLead('scana', 'owner@shop.example', '203.0.113.7', { daily: true }) as { leaveToken: string };
-    mail.leave(r.leaveToken);
-    expect(await send(mail, 'owner@shop.example')).toBe('left-list');
+    expect(mail.leave(r.leaveToken, 'list')).toBe(true);
+    expect(store.waitlist()).toEqual([]);
+    expect(store.stops('OWNER@shop.example')).toEqual({ list: true, all: false });
     expect(await mail.sendWaitlistConfirmation({ scanId: 'scana', to: 'Owner@Shop.example', ip: '203.0.113.7', host: 'x', leaveToken: r.leaveToken })).toBe('left-list');
     expect(sender.sent).toEqual([]);
-    expect(scans.addLead('scana', 'owner@shop.example', '203.0.113.7', { daily: true })).toMatchObject({ ok: true, joinedWaitlist: false, newOnList: false });
-    expect(store.waitlist()).toEqual([]);
-    // Only a fingerprint is kept, not the address.
-    const left = store.db.prepare('SELECT * FROM email_left_list').all();
-    expect(JSON.stringify(left)).not.toContain('owner@');
-    expect(left).toEqual([expect.objectContaining({ email_hash: emailHash('owner@shop.example') })]);
+    expect(await send(mail, 'owner@shop.example')).toBe('sent'); // a report email
+    expect(sender.sent.map((e) => e.kind)).toEqual(['report']);
+    expect(mail.leave('not-a-real-token-123', 'list')).toBe(false);
   });
 
-  test('"Reply STOP" by hand: leaving by address does the same', async () => {
+  test('ticking the box again re-joins: a new sign-up with its own time and notice version, and the same leave link', async () => {
+    const { store, scans, mail, sender, tick } = setup();
+    const r = scans.addLead('scana', 'owner@shop.example', '203.0.113.7', { daily: true }) as { leaveToken: string };
+    mail.leave(r.leaveToken, 'list');
+    tick(HOUR);
+    const back = scans.addLead('scana', 'owner@shop.example', '198.51.100.2', { daily: true });
+    expect(back).toMatchObject({ joinedWaitlist: true, onList: true, leaveToken: r.leaveToken });
+    expect(store.waitlist()).toEqual([expect.objectContaining({ email: 'owner@shop.example', createdAt: NOW + HOUR, ip: '198.51.100.2', noticeVersion: PRIVACY_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION })]);
+    expect(store.stops('owner@shop.example')).toEqual({ list: false, all: false });
+    expect(await mail.sendWaitlistConfirmation({ scanId: 'scana', to: 'owner@shop.example', ip: '203.0.113.7', host: 'x', leaveToken: r.leaveToken })).toBe('sent');
+    expect(sender.sent).toHaveLength(1);
+  });
+
+  test('"Stop all emails" blocks everything, reports included, and ticking the box does not undo it', async () => {
+    const { store, scans, mail, sender } = setup();
+    const r = scans.addLead('scana', 'owner@shop.example', '203.0.113.7', { daily: true }) as { leaveToken: string };
+    expect(mail.leave(r.leaveToken, 'all')).toBe(true);
+    expect(store.waitlist()).toEqual([]);
+    expect(store.stops('owner@shop.example')).toEqual({ list: true, all: true });
+    expect(await send(mail, 'owner@shop.example')).toBe('stopped-all');
+    expect(await mail.sendWaitlistConfirmation({ scanId: 'scana', to: 'owner@shop.example', ip: '203.0.113.7', host: 'x', leaveToken: r.leaveToken })).toBe('stopped-all');
+    expect(sender.sent).toEqual([]);
+    expect(scans.addLead('scana', 'owner@shop.example', '203.0.113.7', { daily: true })).toMatchObject({ ok: true, joinedWaitlist: false, onList: false });
+    expect(store.waitlist()).toEqual([]);
+    // The same link can stop everything after leaving the list first.
+    const { store: s2, scans: scans2, mail: mail2 } = setup();
+    const t = (scans2.addLead('scana', 'b@shop.example', '203.0.113.7', { daily: true }) as { leaveToken: string }).leaveToken;
+    mail2.leave(t, 'list');
+    expect(mail2.leave(t, 'all')).toBe(true);
+    expect(s2.stops('b@shop.example')).toEqual({ list: true, all: true });
+  });
+
+  test('stops are kept as a fingerprint per type, never the address', () => {
+    const { store, scans, mail } = setup();
+    mail.leave((scans.addLead('scana', 'one@shop.example', '203.0.113.7', { daily: true }) as { leaveToken: string }).leaveToken, 'list');
+    mail.leave((scans.addLead('scana', 'two@shop.example', '203.0.113.7', { daily: true }) as { leaveToken: string }).leaveToken, 'all');
+    const rows = store.db.prepare('SELECT email_hash, scope FROM email_stops ORDER BY scope, email_hash').all();
+    expect(JSON.stringify(rows) + JSON.stringify(store.db.prepare('SELECT * FROM leave_tokens').all())).not.toContain('@');
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { email_hash: emailHash('one@shop.example'), scope: 'list' },
+        { email_hash: emailHash('two@shop.example'), scope: 'list' },
+        { email_hash: emailHash('two@shop.example'), scope: 'all' },
+      ]),
+    );
+    expect(store.stats()).toMatchObject({ leftList: 1, stoppedAll: 1 });
+  });
+
+  test('"Reply STOP" by hand: leaving by address, list only or everything', async () => {
     const { store, scans, mail } = setup();
     scans.addLead('scana', 'owner@shop.example', '203.0.113.7', { daily: true });
-    expect(store.leaveByEmail(' OWNER@shop.example', NOW)).toBe(1);
+    expect(store.leaveByEmail(' OWNER@shop.example', 'list', NOW)).toBe(1);
     expect(store.waitlist()).toEqual([]);
-    expect(await send(mail, 'owner@shop.example')).toBe('left-list');
+    expect(await send(mail, 'owner@shop.example')).toBe('sent');
+    store.leaveByEmail('owner@shop.example', 'all', NOW);
+    expect(await send(mail, 'owner@shop.example')).toBe('stopped-all');
   });
 
-  test('a deletion request removes the send log but keeps the fingerprint, so a person who left stays off the list', async () => {
-    const { store, mail } = setup();
+  test('a database from the first email version: its "left the list" rows mean list only', () => {
+    const file = path.join(tmp(), 'old.db');
+    const old = new SqliteStore(file);
+    old.db.exec('CREATE TABLE email_left_list (email_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL)');
+    old.db.prepare('INSERT INTO email_left_list VALUES (?, ?)').run(emailHash('gone@shop.example'), NOW);
+    old.close();
+    const store = new SqliteStore(file);
+    expect(store.stops('gone@shop.example')).toEqual({ list: true, all: false });
+    expect(store.db.prepare("SELECT name FROM sqlite_master WHERE name = 'email_left_list'").get()).toBeUndefined();
+    store.close();
+  });
+
+  test('a deletion request removes the send log and leave links but keeps what the person asked us to stop', async () => {
+    const { store, mail, scans } = setup();
+    const t = (scans.addLead('scana', 'owner@shop.example', '203.0.113.7', { daily: true }) as { leaveToken: string }).leaveToken;
     await send(mail, 'owner@shop.example');
-    store.leaveByEmail('owner@shop.example', NOW);
+    mail.leave(t, 'all');
     expect(store.deleteByEmail('owner@shop.example').emailLogEntries).toBe(1);
     expect(store.emailLog()).toEqual([]);
-    expect(store.hasLeft('owner@shop.example')).toBe(true);
+    expect(store.knownLeaveToken(t)).toBe(false);
+    expect(store.stops('owner@shop.example')).toEqual({ list: true, all: true });
   });
 });
 

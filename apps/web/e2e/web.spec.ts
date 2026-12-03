@@ -137,7 +137,7 @@ test('several problems: the top fix is free, the rest needs an email; technical 
   await expect(page.locator('#lead-email')).toHaveCount(0);
   expect(await jargonOnPage(page)).toEqual([]); // every fix, unlocked
 
-  // The report email (every fix, a button to the report) and the list confirmation with a working leave link.
+  // One email: the report (every fix, a button to the report) with the list confirmation and leave link inside it.
   const reportId = page.url().split('/r/')[1];
   const [report] = outbox('report').filter((m) => m.eml.includes('To: owner@mockthreads.example'));
   expect(report.eml).toMatch(/^Subject: =\?UTF-8\?B\?/m);
@@ -145,22 +145,51 @@ test('several problems: the top fix is free, the rest needs an email; technical 
   expect(text).toMatch(/^Score: \d+\/100 — /m);
   expect(text).toContain(`See your full report: http://localhost:3100/r/${reportId}`);
   expect(text.match(/^\d+\. \[/gm)).toHaveLength(lockedCount + 1);
-  const [confirm] = outbox('waitlist-confirm');
-  const leave = plainText(confirm.eml).match(/click here to leave: (\S+)/)![1];
-  expect(confirm.eml).toContain(`List-Unsubscribe: <${leave}>`);
-  const onList = () => {
+  expect(text).toContain("YOU'RE ON THE EARLY-ACCESS LIST FOR DAILY CHECKS");
+  expect(outbox('waitlist-confirm')).toHaveLength(0); // no second email
+  const leavePage = text.match(/click here to leave: (\S+)/)![1];
+  const oneClick = report.eml.match(/^List-Unsubscribe: <(\S+)>/m)![1];
+  expect(report.eml).toContain('List-Unsubscribe-Post: List-Unsubscribe=One-Click');
+  expect(oneClick).toBe(leavePage.replace('/leave/', '/api/leave/'));
+
+  const db = <T,>(fn: (store: SqliteStore) => T): T => {
     const store = new SqliteStore(path.join(process.env.E2E_DATA_DIR!, 'storecanary.db'));
     try {
-      return store.waitlist().filter((w) => w.email === 'owner@mockthreads.example').length;
+      return fn(store);
     } finally {
       store.close();
     }
   };
+  const onList = () => db((s) => s.waitlist().filter((w) => w.email === 'owner@mockthreads.example').length);
+  const stops = () => db((s) => s.stops('owner@mockthreads.example'));
   expect(onList()).toBe(1);
+
+  // A GET alone never removes anyone: not the leave page, not the one-click address.
   const leaving = await page.context().newPage();
-  await leaving.goto(leave);
+  await leaving.goto(leavePage);
+  await expect(leaving.getByRole('heading', { name: 'Leave the daily-checks list?' })).toBeVisible();
+  const get = await leaving.request.get(oneClick, { maxRedirects: 0 });
+  expect(get.status()).toBe(303);
+  expect(get.headers().location).toBe(leavePage);
+  expect(onList()).toBe(1);
+  expect(stops()).toEqual({ list: false, all: false });
+
+  // "Leave the list" (a POST) removes them, and stops list emails only.
+  await leaving.getByRole('button', { name: 'Leave the list' }).click();
   await expect(leaving.getByRole('heading', { name: "You've left the list" })).toBeVisible();
   expect(onList()).toBe(0);
+  expect(stops()).toEqual({ list: true, all: false });
+
+  // Mail apps' one-click unsubscribe (RFC 8058) is a POST too; doing it again changes nothing.
+  const post = await leaving.request.post(oneClick, { form: { 'List-Unsubscribe': 'One-Click' } });
+  expect(post.status()).toBe(200);
+  expect(stops()).toEqual({ list: true, all: false });
+
+  // "Stop all emails" on the same page blocks everything, reports included.
+  await leaving.goto(leavePage);
+  await leaving.getByRole('button', { name: 'Stop all emails from StoreCanary' }).click();
+  await expect(leaving.getByRole('heading', { name: "We won't email you again" })).toBeVisible();
+  expect(stops()).toEqual({ list: true, all: true });
   await leaving.close();
 
   // A visitor without the cookie still sees the locked version.
@@ -198,6 +227,40 @@ test('a report with nothing locked offers the same single form; views are counte
   await expect(page.locator('.good-news').last()).toHaveText("We've emailed you a copy of this report. If it isn't there in a few minutes, check your spam folder."); // box left unticked
   expect(outbox('waitlist-confirm').filter((m) => m.eml.includes('To: shop@'))).toHaveLength(0);
   expect(views().report).toBe(before.report + 1); // the page refreshing itself after the email is not a new view
+});
+
+test('a GET alone never removes anyone from the list: only the buttons (POST) do', async ({ page, request }) => {
+  const file = path.join(process.env.E2E_DATA_DIR!, 'storecanary.db');
+  const db = <T,>(fn: (store: SqliteStore) => T): T => {
+    const store = new SqliteStore(file);
+    try {
+      return fn(store);
+    } finally {
+      store.close();
+    }
+  };
+  const email = 'get-check@mockthreads.example';
+  const token = db((s) => {
+    const now = Date.now();
+    s.create({ id: 'getcheck01', storeUrl: 'https://get-check.example/', domain: 'get-check.example', device: 'mobile-chrome', createdAt: now, visitorIp: '203.0.113.1', consentAt: now, consentIp: '203.0.113.1', consentVersion: 'consent-v2' });
+    const leaveToken = s.leaveToken(email, now);
+    s.joinWaitlist({ scanId: 'getcheck01', email, noticeVersion: 'privacy-v2', offerVersion: 'test', createdAt: now, leaveToken });
+    return leaveToken;
+  });
+  const onList = () => db((s) => s.onWaitlist(email));
+
+  for (const url of [`/leave/${token}`, `/api/leave/${token}`]) {
+    await page.goto(url); // the API address only sends the browser on to the leave page
+    await expect(page).toHaveURL(new RegExp(`/leave/${token}$`));
+    await expect(page.getByRole('heading', { name: 'Leave the daily-checks list?' })).toBeVisible();
+    expect((await request.get(url, { maxRedirects: 0 })).status()).toBeLessThan(400);
+    expect(onList()).toBe(true);
+  }
+  expect(db((s) => s.stops(email))).toEqual({ list: false, all: false });
+
+  await page.getByRole('button', { name: 'Leave the list' }).click();
+  await expect(page).toHaveURL(/\/left$/);
+  expect(onList()).toBe(false);
 });
 
 test('the form explains what is wrong: no consent, unsafe address', async ({ page }) => {

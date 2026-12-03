@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: 'Your store report · StoreCanary', r
 const EMAILED: Record<string, string> = {
   sent: "We've emailed you a copy of this report. If it isn't there in a few minutes, check your spam folder.",
   limited: "We couldn't email a copy this time, because we limit how many emails go to one address each day. Your full report is below.",
-  'left-list': "We couldn't email a copy to this address. Your full report is below.",
+  'stopped-all': "We couldn't email a copy to this address. Your full report is below.",
   failed: "We couldn't send the email just now. Your full report is below.",
 };
 

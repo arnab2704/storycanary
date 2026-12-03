@@ -195,3 +195,8 @@ section.block > h2 { font-size: 18px; margin: 0 0 12px; }
   .steps li { grid-template-columns: 28px 1fr; }
   .steps .chips { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
 }
+
+/* Leave page: the main button, then the stronger option set apart below it. */
+.leave form { margin: 16px 0 0; }
+.leave .stop-all { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
+.leave .stop-all p { margin: 0 0 10px; color: var(--quiet); }

@@ -47,7 +47,7 @@ Paste a mock store address into the form, tick the box and press **Scan my store
 
 ## Email
 
-"Email me this report" sends the whole report (every fix, a button to `/r/<id>`). Ticking the daily-checks box also sends one confirmation email, the first time an address joins, with a one-click leave link (`/leave/<token>`). `EMAIL_DRIVER` in `.env` picks how emails go out:
+"Email me this report" sends the whole report (every fix, a button to `/r/<id>`). Ticking the daily-checks box doesn't add a second email: the report email gets a short "You're on the early-access list" section with a leave link. A separate confirmation only goes out if someone joins without a report email being sent. `EMAIL_DRIVER` in `.env` picks how emails go out:
 
 | Setting | What it does |
 |---|---|
@@ -59,7 +59,12 @@ Paste a mock store address into the form, tick the box and press **Scan my store
 
 - **Tracking is off.** Resend sets open and click tracking per domain, not per email. After adding your domain, run `npm run email:tracking-off` once with a full-access API key. The emails have no tracking pixels.
 - **Limits.** At most 3 emails to one address and 20 for one visitor IP in 24 hours. Past that, the report still unlocks on the page, and the page says the email wasn't sent.
-- **Leaving.** The leave link removes the address from the list straight away. For a "STOP" reply, run `npm run leave-list -- someone@example.com`. An address that left is never emailed again, not even a report. Only a one-way fingerprint (SHA-256) of the address is kept for this, and a deletion request keeps it so the person stays off the list.
+- **Leaving.** The leave link opens `/leave/<token>`, which changes nothing by itself: email scanners open links on their own. Its buttons POST:
+  - **Leave the list** stops list emails only. A report the person asks for later is still emailed (rate limits still apply). Ticking the box again re-joins them, as new consent with its own time and notice version.
+  - **Stop all emails from StoreCanary** blocks every email, reports included. Only this option blocks reports, and ticking the box doesn't undo it.
+  - Mail apps' own "Unsubscribe" button uses `List-Unsubscribe` / `List-Unsubscribe-Post` (RFC 8058): a POST to `/api/leave/<token>` that leaves the list. A GET there only shows the leave page.
+  - For a "STOP" reply, run `npm run leave-list -- someone@example.com` (add `--all` to stop every email).
+  - What each address asked us to stop is kept as a one-way fingerprint (SHA-256) per type, never the address. A deletion request keeps it, so the stop still holds.
 - **Send log.** Each attempt is logged (masked address, result, the driver's id or error), never the email's content, and deleted after the IP retention period by `npm run db:prune`. The server log prints one line per email.
 - **Before sending real emails**, replace the `[Operator]` placeholder in `apps/web/lib/config.ts` (it appears in every email's footer) and fill in the privacy policy.
 - **Preview.** `npm run email:render` writes both emails for the example report to `reports/email-preview/`, with screenshots at 390px and 1280px wide. To screenshot a saved outbox email instead: `npm run email:render -- data/outbox/<file>.html`.

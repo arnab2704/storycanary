@@ -3,6 +3,7 @@
  * SQLite comes from Node's built-in node:sqlite (no native build). It is loaded with process.getBuiltinModule so
  * the Next.js bundler never tries to resolve it.
  */
+import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
@@ -111,11 +112,21 @@ export interface WaitlistStore {
   decline(d: WaitlistDecline): void;
   waitlist(): WaitlistSignup[];
   declines(): WaitlistDecline[];
-  /** The address's leave token when it is on the list (any capitalisation), otherwise undefined. */
-  waitlistToken(email: string): string | undefined;
+  /** Is this address on the daily-checks list (any capitalisation)? */
+  onWaitlist(email: string): boolean;
 }
 
-export type EmailStatus = 'sent' | 'failed' | 'limited' | 'left-list';
+/**
+ * Refused sends: "left-list" is a list email to an address that left the daily-checks list;
+ * "stopped-all" is any email to an address that chose "Stop all emails from StoreCanary".
+ */
+export type EmailStatus = 'sent' | 'failed' | 'limited' | 'left-list' | 'stopped-all';
+
+/**
+ * What an address asked us to stop. "list": daily-checks list emails only (report emails it asks for still go).
+ * "all": every email, including reports.
+ */
+export type SuppressionScope = 'list' | 'all';
 
 /** One send attempt. Never the email's body: only what's needed to troubleshoot and to apply the limits. */
 export interface EmailLogEntry {
@@ -135,20 +146,29 @@ export interface EmailLogEntry {
   error?: string;
 }
 
-/** Email sending: the send log (for limits and troubleshooting) and the addresses that left the list. */
+/**
+ * Email sending: the send log (for limits and troubleshooting), leave tokens, and what each address asked us to
+ * stop. Stops are kept as a fingerprint of the address (emailHash), never the address itself.
+ */
 export interface MailStore {
   logEmail(e: EmailLogEntry): void;
   /** Emails sent or attempted (not ones refused by a limit) to an address, or for an IP address, since a time. */
   emailsSince(by: { toHash: string } | { ip: string }, since: number): number;
-  /** Has this address left the list? Checked by its fingerprint, so the address itself isn't kept. */
-  hasLeft(email: string): boolean;
+  /** What this address asked us to stop. */
+  stops(email: string): { list: boolean; all: boolean };
+  /** Ticking the daily-checks box again is new consent: it clears an earlier "leave the list" (never "stop all"). */
+  clearListStop(email: string): void;
+  /** The address's leave token: one per address, created the first time, the same in every email after that. */
+  leaveToken(email: string, now: number): string;
+  /** Does this token exist? (The leave page looks the same either way, so this is only for tests and logs.) */
+  knownLeaveToken(token: string): boolean;
   /**
-   * The one-click leave link: removes every sign-up for the token's address and remembers (as a fingerprint)
-   * that it left. Returns false for an unknown or already-used token.
+   * The leave page's buttons (POST only): "list" removes every sign-up for the token's address and stops list
+   * emails; "all" does that and stops every email, reports included. False for an unknown token.
    */
-  leaveByToken(token: string, now: number): boolean;
-  /** For "Reply STOP": the same, by address. Returns how many sign-ups were removed. */
-  leaveByEmail(email: string, now: number): number;
+  leaveByToken(token: string, scope: SuppressionScope, now: number): boolean;
+  /** For "Reply STOP" by hand: the same, by address. Returns how many sign-ups were removed. */
+  leaveByEmail(email: string, scope: SuppressionScope, now: number): number;
 }
 
 /** Pages whose views are counted. */
@@ -165,8 +185,9 @@ export interface Stats {
   views: Record<PageName, number>;
   /** Send attempts by status, all time (within the log's retention). */
   emails: Partial<Record<EmailStatus, number>>;
-  /** Addresses that left the daily-checks list. */
+  /** Addresses that left the daily-checks list (and haven't re-joined), and those that stopped all emails. */
   leftList: number;
+  stoppedAll: number;
   /** Non-empty "what would make it worth it?" answers, oldest first. */
   reasons: string[];
 }
@@ -249,8 +270,15 @@ CREATE TABLE IF NOT EXISTS email_log (
 );
 CREATE INDEX IF NOT EXISTS email_log_to ON email_log (to_hash, created_at);
 CREATE INDEX IF NOT EXISTS email_log_ip ON email_log (ip, created_at);
-CREATE TABLE IF NOT EXISTS email_left_list (
-  email_hash TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS email_stops (
+  email_hash TEXT NOT NULL,
+  scope TEXT NOT NULL CHECK (scope IN ('list', 'all')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (email_hash, scope)
+);
+CREATE TABLE IF NOT EXISTS leave_tokens (
+  token TEXT PRIMARY KEY,
+  email_hash TEXT NOT NULL UNIQUE,
   created_at INTEGER NOT NULL
 );
 `;
@@ -393,9 +421,8 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore, MailSto
       .run(s.scanId, s.email, s.ip ?? null, s.noticeVersion, s.offerVersion, s.createdAt, s.leaveToken ?? null);
   }
 
-  waitlistToken(email: string): string | undefined {
-    const r = this.db.prepare('SELECT leave_token FROM waitlist WHERE lower(email) = ? AND leave_token IS NOT NULL ORDER BY id LIMIT 1').get(normaliseEmail(email)) as Row | undefined;
-    return (r?.leave_token as string | undefined) ?? undefined;
+  onWaitlist(email: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM waitlist WHERE lower(email) = ? LIMIT 1').get(normaliseEmail(email));
   }
 
   logEmail(e: EmailLogEntry): void {
@@ -425,22 +452,51 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore, MailSto
     }));
   }
 
-  hasLeft(email: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM email_left_list WHERE email_hash = ?').get(emailHash(email));
+  stops(email: string): { list: boolean; all: boolean } {
+    const scopes = (this.db.prepare('SELECT scope FROM email_stops WHERE email_hash = ?').all(emailHash(email)) as { scope: SuppressionScope }[]).map((r) => r.scope);
+    return { list: scopes.includes('list') || scopes.includes('all'), all: scopes.includes('all') };
   }
 
-  leaveByToken(token: string, now: number): boolean {
-    if (!token) return false;
-    const r = this.db.prepare('SELECT email FROM waitlist WHERE leave_token = ? LIMIT 1').get(token) as Row | undefined;
+  clearListStop(email: string): void {
+    this.db.prepare("DELETE FROM email_stops WHERE email_hash = ? AND scope = 'list'").run(emailHash(email));
+  }
+
+  leaveToken(email: string, now: number): string {
+    const hash = emailHash(email);
+    const r = this.db.prepare('SELECT token FROM leave_tokens WHERE email_hash = ?').get(hash) as Row | undefined;
+    if (r) return r.token as string;
+    const token = randomBytes(18).toString('base64url');
+    this.db.prepare('INSERT INTO leave_tokens (token, email_hash, created_at) VALUES (?, ?, ?)').run(token, hash, now);
+    return token;
+  }
+
+  knownLeaveToken(token: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM leave_tokens WHERE token = ?').get(token);
+  }
+
+  leaveByToken(token: string, scope: SuppressionScope, now: number): boolean {
+    const r = this.db.prepare('SELECT email_hash FROM leave_tokens WHERE token = ?').get(token) as Row | undefined;
     if (!r) return false;
-    this.leaveByEmail(r.email as string, now);
+    const hash = r.email_hash as string;
+    // Sign-ups carry the address's token; match by fingerprint too, in case one was stored without it.
+    const emails = (this.db.prepare('SELECT DISTINCT lower(email) AS email FROM waitlist').all() as { email: string }[]).map((x) => x.email).filter((e) => emailHash(e) === hash);
+    this.db.prepare('DELETE FROM waitlist WHERE leave_token = ?').run(token);
+    for (const e of emails) this.db.prepare('DELETE FROM waitlist WHERE lower(email) = ?').run(e);
+    this.stop(hash, scope, now);
     return true;
   }
 
-  leaveByEmail(email: string, now: number): number {
+  leaveByEmail(email: string, scope: SuppressionScope, now: number): number {
     const removed = Number(this.db.prepare('DELETE FROM waitlist WHERE lower(email) = ?').run(normaliseEmail(email)).changes);
-    this.db.prepare('INSERT OR IGNORE INTO email_left_list (email_hash, created_at) VALUES (?, ?)').run(emailHash(email), now);
+    this.stop(emailHash(email), scope, now);
     return removed;
+  }
+
+  /** "all" also records "list": stopping everything includes leaving the list. */
+  private stop(hash: string, scope: SuppressionScope, now: number): void {
+    const add = this.db.prepare('INSERT OR IGNORE INTO email_stops (email_hash, scope, created_at) VALUES (?, ?, ?)');
+    add.run(hash, 'list', now);
+    if (scope === 'all') add.run(hash, 'all', now);
   }
 
   /** Retention: deletes send-log rows recorded before a time. */
@@ -487,6 +543,14 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore, MailSto
     if (!cols('scans').some((c) => c.name === 'report_deleted_at')) this.db.exec('ALTER TABLE scans ADD COLUMN report_deleted_at INTEGER');
     if (!cols('waitlist').some((c) => c.name === 'leave_token')) this.db.exec('ALTER TABLE waitlist ADD COLUMN leave_token TEXT');
     this.db.exec('CREATE INDEX IF NOT EXISTS waitlist_leave ON waitlist (leave_token)');
+    // The first email version kept one "left the list" table; those addresses left the list only.
+    if (this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'email_left_list'").get()) {
+      this.db.exec(`INSERT OR IGNORE INTO email_stops (email_hash, scope, created_at) SELECT email_hash, 'list', created_at FROM email_left_list;
+        DROP TABLE email_left_list;`);
+    }
+    // Sign-ups from before leave_tokens existed: register their tokens so old links keep working.
+    const orphans = this.db.prepare('SELECT DISTINCT leave_token, lower(email) AS email, MIN(created_at) AS at FROM waitlist w WHERE leave_token IS NOT NULL AND NOT EXISTS (SELECT 1 FROM leave_tokens t WHERE t.token = w.leave_token) GROUP BY leave_token').all() as { leave_token: string; email: string; at: number }[];
+    for (const o of orphans) this.db.prepare('INSERT OR IGNORE INTO leave_tokens (token, email_hash, created_at) VALUES (?, ?, ?)').run(o.leave_token, emailHash(o.email), o.at);
     // "Not for me" answers can now outlive their link to a scan: scan_id must allow NULL.
     if (cols('waitlist_declines').find((c) => c.name === 'scan_id')?.notnull) {
       this.db.exec(`BEGIN;
@@ -540,8 +604,10 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore, MailSto
     try {
       const reportEmails = Number(this.db.prepare('DELETE FROM leads WHERE lower(email) = ?').run(email).changes);
       const waitlistSignups = Number(this.db.prepare('DELETE FROM waitlist WHERE lower(email) = ?').run(email).changes);
-      // The send log goes too. If the address left the list, its fingerprint stays, so it is never emailed again.
+      // The send log goes too. If the address asked us to stop emails, that fingerprint stays, so we keep stopping.
       const emailLogEntries = Number(this.db.prepare('DELETE FROM email_log WHERE to_hash = ?').run(emailHash(email)).changes);
+      // Old leave links stop working; what the person asked us to stop (email_stops) is kept.
+      this.db.prepare('DELETE FROM leave_tokens WHERE email_hash = ?').run(emailHash(email));
       const clearIps = this.db.prepare('UPDATE scans SET visitor_ip = NULL, consent_ip = NULL WHERE id = ?');
       const unlink = this.db.prepare('UPDATE waitlist_declines SET scan_id = NULL, ip = NULL WHERE scan_id = ?');
       let declinesUnlinked = 0;
@@ -576,7 +642,8 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore, MailSto
       emails: Object.fromEntries(
         (this.db.prepare('SELECT status, COUNT(*) AS n FROM email_log GROUP BY status ORDER BY status').all() as { status: EmailStatus; n: number }[]).map((r) => [r.status, r.n]),
       ),
-      leftList: count('SELECT COUNT(*) AS n FROM email_left_list'),
+      leftList: count("SELECT COUNT(*) AS n FROM email_stops s WHERE scope = 'list' AND NOT EXISTS (SELECT 1 FROM email_stops a WHERE a.email_hash = s.email_hash AND a.scope = 'all')"),
+      stoppedAll: count("SELECT COUNT(*) AS n FROM email_stops WHERE scope = 'all'"),
       reasons: reasons.map((r) => r.reason),
     };
   }
