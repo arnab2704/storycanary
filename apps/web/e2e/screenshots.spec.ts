@@ -64,6 +64,12 @@ for (const [size, opts] of Object.entries(SIZES)) {
       if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 16);
     });
     await page.screenshot({ path: `${OUT}/4-email-capture-${size}.png` });
+
+    await page.goto('/example');
+    for (const img of await page.locator('.journey img').all()) await img.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: `${OUT}/5-example-report-${size}.png`, fullPage: true });
     await ctx.close();
   });
 }

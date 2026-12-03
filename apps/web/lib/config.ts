@@ -47,3 +47,14 @@ export const LIMITS = {
   perDomain: { max: 1, windowMs: 24 * 60 * 60 * 1000 },
   perIp: { max: 5, windowMs: 24 * 60 * 60 * 1000 },
 };
+
+/**
+ * "Who's behind this" on the landing page. Put the real photo at public/arnab.jpg (a square photo works best;
+ * the file there now is a placeholder) and replace the LinkedIn placeholder below with the real profile address.
+ */
+export const FOUNDER = {
+  name: 'Arnab',
+  role: 'Test manager with 14 years in retail and banking QA',
+  photo: '/arnab.jpg',
+  linkedin: 'https://www.linkedin.com/in/REPLACE-ME',
+};

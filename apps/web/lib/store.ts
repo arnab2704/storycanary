@@ -108,12 +108,18 @@ export interface WaitlistStore {
   declines(): WaitlistDecline[];
 }
 
+/** Pages whose views are counted. */
+export const PAGES = ['landing', 'report', 'example'] as const;
+export type PageName = (typeof PAGES)[number];
+
 export interface Stats {
   scans: number;
   scansByStatus: Partial<Record<ScanStatus, number>>;
   reportEmails: number;
   waitlistSignups: number;
   notForMe: number;
+  /** Page views counted on the server, all time. Only daily totals are stored: no cookies, IPs or visitors. */
+  views: Record<PageName, number>;
   /** Non-empty "what would make it worth it?" answers, oldest first. */
   reasons: string[];
 }
@@ -173,6 +179,12 @@ CREATE TABLE IF NOT EXISTS waitlist_declines (
   notice_version TEXT NOT NULL,
   offer_version TEXT NOT NULL,
   created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS page_views (
+  day TEXT NOT NULL,
+  page TEXT NOT NULL,
+  views INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, page)
 );
 `;
 
@@ -431,8 +443,23 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
       reportEmails: count('SELECT COUNT(*) AS n FROM leads'),
       waitlistSignups: count('SELECT COUNT(*) AS n FROM waitlist'),
       notForMe: count('SELECT COUNT(*) AS n FROM waitlist_declines'),
+      views: this.views(),
       reasons: reasons.map((r) => r.reason),
     };
+  }
+
+  /** Adds one view of a page to that day's total (UTC). Nothing about the visitor is stored. */
+  countView(page: PageName, now: number): void {
+    const day = new Date(now).toISOString().slice(0, 10);
+    this.db.prepare('INSERT INTO page_views (day, page, views) VALUES (?, ?, 1) ON CONFLICT(day, page) DO UPDATE SET views = views + 1').run(day, page);
+  }
+
+  /** Views per page, all time, or from `sinceDay` (YYYY-MM-DD) on. */
+  views(sinceDay = ''): Record<PageName, number> {
+    const rows = this.db.prepare('SELECT page, SUM(views) AS n FROM page_views WHERE day >= ? GROUP BY page').all(sinceDay) as { page: string; n: number }[];
+    const out = Object.fromEntries(PAGES.map((p) => [p, 0])) as Record<PageName, number>;
+    for (const r of rows) if ((PAGES as readonly string[]).includes(r.page)) out[r.page as PageName] = Number(r.n);
+    return out;
   }
 
   /**

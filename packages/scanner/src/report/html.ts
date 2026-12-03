@@ -1,12 +1,12 @@
 import { SUMMARY_MAX_SENTENCES, SUMMARY_MAX_WORDS } from './summary.js';
 import type { ScanResult } from '../types.js';
-import { BLOCKED_NOTE, CHECK_GROUPS, ownerEvidence, SAFETY_FOOTER, scoreGrade, STATUS_LABEL as BADGE } from './view.js';
+import { BLOCKED_NOTE, CHECK_GROUPS, ownerEvidence, reportVerdict, SAFETY_FOOTER, STATUS_LABEL as BADGE } from './view.js';
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 
 export function renderHtml(r: ScanResult): string {
-  const grade = scoreGrade(r.score);
+  const { label: verdict, tone: grade } = reportVerdict(r);
   const host = new URL(r.storeUrl).host;
   const findings = r.findings
     .map(
@@ -48,6 +48,7 @@ main{max-width:860px;margin:0 auto;padding:32px 20px 64px}
 header{display:flex;gap:24px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:24px}
 .score{flex:none;width:112px;height:112px;border-radius:50%;display:grid;place-items:center;font-size:40px;font-weight:700;border:6px solid}
 .score.good{color:var(--good);border-color:var(--good)}.score.ok{color:var(--ok);border-color:var(--ok)}.score.bad{color:var(--bad);border-color:var(--bad)}
+.verdict{display:inline-block;margin:0 0 6px;padding:2px 10px;border-radius:999px;font-weight:700;font-size:14px;border:1px solid}.verdict.good{color:var(--good)}.verdict.ok{color:var(--ok)}.verdict.bad{color:var(--bad)}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:36px 0 12px}h3{font-size:15px;margin:0 0 4px}
 .meta,.detail,.ev{color:var(--quiet);font-size:13px}.summary{font-size:16px;margin:8px 0 0}
 .partial{background:#efedfd;border:1px solid #cfc9f6;padding:10px 14px;border-radius:8px;margin-top:16px}
@@ -71,8 +72,8 @@ details.tech td:first-child{width:auto}details.tech code{font:12px/1.4 ui-monosp
 @media(max-width:600px){header{flex-direction:column;align-items:flex-start}.step{grid-template-columns:28px 1fr}.step a{grid-column:2}.step img{width:100%;height:160px}}
 </style></head><body><main>
 <header>
-  <div class="score ${grade}" aria-label="Score ${r.score} out of 100">${r.score}</div>
-  <div><h1>Store health report: ${esc(host)}</h1>
+  <div class="score ${grade}" aria-label="Score ${r.score} out of 100: ${esc(verdict)}">${r.score}</div>
+  <div><p class="verdict ${grade}">${esc(verdict)}</p><h1>Store health report: ${esc(host)}</h1>
   <div class="meta">${esc(new Date(r.startedAt).toUTCString())} · ${r.device} · ${(r.durationMs / 1000).toFixed(0)}s · platform: ${r.platform}</div>
   <p class="summary">${esc(r.summary)}</p></div>
 </header>

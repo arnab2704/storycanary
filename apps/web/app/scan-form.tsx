@@ -59,13 +59,16 @@ export function ScanForm({ consentText, consentMissing }: { consentText: string;
         {busy ? 'Starting your check…' : 'Scan my store'}
       </button>
       <p className="hint">Free. No sign-up needed to start.</p>
+      <p className="example-link">
+        <Link href="/example" prefetch={false}>See an example report</Link>
+      </p>
       {error && (
         <div id="form-error" role="alert" className={`alert ${kind}`}>
           {error.message}
           {error.existingReportId && (
             <>
               {' '}
-              <Link href={`/r/${error.existingReportId}`}>See the earlier report</Link>
+              <Link href={`/r/${error.existingReportId}`} prefetch={false}>See the earlier report</Link>
             </>
           )}
         </div>

@@ -1,5 +1,6 @@
 /**
- * npm run stats — Phase 0 numbers: scans, report emails, monitoring waitlist sign-ups and "not for me" answers.
+ * npm run stats — Phase 0 numbers: page views, scans, report emails, monitoring waitlist sign-ups and
+ * "not for me" answers, then the funnel from visits to the waitlist.
  * Prints counts and the free-text reasons only; never email or IP addresses.
  */
 import path from 'node:path';
@@ -13,12 +14,25 @@ store.close();
 const byStatus = Object.entries(s.scansByStatus).map(([k, n]) => `${n} ${k}`).join(', ');
 const answered = s.waitlistSignups + s.notForMe;
 const rate = answered ? ` (${Math.round((s.waitlistSignups / answered) * 100)}% of those who answered)` : '';
+const pct = (n: number, of: number) => (of ? ` (${Math.round((n / of) * 100)}%)` : '');
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+console.log('Page views (counted on the server; no cookies or IP addresses, so not unique visitors)');
+console.log(`Landing page views:   ${s.views.landing}`);
+console.log(`Report page views:    ${s.views.report}`);
+console.log(`Example report views: ${s.views.example}`);
+console.log('');
 console.log(`Scans:              ${s.scans}${byStatus ? ` (${byStatus})` : ''}`);
 console.log(`Report emails:      ${s.reportEmails}`);
 console.log(`Waitlist sign-ups:  ${s.waitlistSignups}${rate}`);
 console.log(`Not for me:         ${s.notForMe}`);
 console.log(`Offer shown:        ${WAITLIST_OFFER}`);
+console.log('');
+console.log(
+  `Funnel: ${plural(s.views.landing, 'landing page view')} → ${plural(s.scans, 'scan')}${pct(s.scans, s.views.landing)}` +
+    ` → ${plural(s.reportEmails, 'report email')}${pct(s.reportEmails, s.scans)}` +
+    ` → ${plural(s.waitlistSignups, 'waitlist sign-up')}${pct(s.waitlistSignups, s.reportEmails)}`,
+);
 console.log('');
 if (s.reasons.length) {
   console.log(`What would make it worth it (${s.reasons.length}):`);

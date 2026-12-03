@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ownerEvidence, ownerReport, scoreGrade, STATUS_LABEL } from '../src/report/view.js';
+import { ownerEvidence, ownerReport, reportVerdict, scoreGrade, STATUS_LABEL } from '../src/report/view.js';
 import type { ScanResult } from '../src/types.js';
 
 const result: ScanResult = {
@@ -76,4 +76,43 @@ test('"What we saw" is left out when it only repeats the title or the fix', () =
 
   const r = ownerReport({ ...result, findings: [f('"Add to cart" does not work', 'Undo recent changes.', '"Add to cart" does not work')] }, { unlocked: true });
   expect(r.findings[0].evidence).toBeUndefined();
+});
+
+test.describe('verdict next to the score', () => {
+  type Step = ScanResult['steps'][number];
+  const step = (name: string, status: Step['status']): Step => ({ name, status, durationMs: 1 });
+  const all = (last: Step['status']) => [step('Home page', 'pass'), step('Add to cart', 'pass'), step('Checkout', last)];
+  const with_ = (o: Partial<ScanResult>): ScanResult => ({ ...result, findings: [], blocked: false, steps: all('pass'), ...o });
+
+  test('85 and above: Looking good (green)', () => {
+    expect(reportVerdict(with_({ score: 85 }))).toEqual({ label: 'Looking good', tone: 'good' });
+    expect(reportVerdict(with_({ score: 100 }))).toEqual({ label: 'Looking good', tone: 'good' });
+  });
+  test('60 to 84: Worth fixing (amber)', () => {
+    expect(reportVerdict(with_({ score: 84 }))).toEqual({ label: 'Worth fixing', tone: 'ok' });
+    expect(reportVerdict(with_({ score: 60 }))).toEqual({ label: 'Worth fixing', tone: 'ok' });
+  });
+  test("under 60 before checkout: Urgent: customers can't buy (red)", () => {
+    const broken = [step('Home page', 'pass'), step('Add to cart', 'fail'), step('Checkout', 'skipped')];
+    expect(reportVerdict(with_({ score: 40, steps: broken }))).toEqual({ label: "Urgent: customers can't buy", tone: 'bad' });
+  });
+  test('under 60 but checkout was reached: Needs attention (red)', () => {
+    expect(reportVerdict(with_({ score: 59 }))).toEqual({ label: 'Needs attention', tone: 'bad' });
+    expect(reportVerdict(with_({ score: 40, steps: all('fail') }))).toEqual({ label: 'Needs attention', tone: 'bad' });
+  });
+  test('any urgent finding counts as urgent, whatever the score', () => {
+    const urgent = { ...result.findings[0] };
+    const broken = [step('Home page', 'pass'), step('Add to cart', 'fail'), step('Checkout', 'skipped')];
+    expect(reportVerdict(with_({ score: 90, findings: [urgent], steps: broken }))).toEqual({ label: "Urgent: customers can't buy", tone: 'bad' });
+    expect(reportVerdict(with_({ score: 90, findings: [urgent] }))).toEqual({ label: 'Needs attention', tone: 'bad' });
+  });
+  test("bot protection stopping us is never \"customers can't buy\"", () => {
+    const stopped = [step('Home page', 'pass'), step('Add to cart', 'blocked'), step('Checkout', 'skipped')];
+    expect(reportVerdict(with_({ score: 40, blocked: true, steps: stopped }))).toEqual({ label: 'Needs attention', tone: 'bad' });
+  });
+  test('ownerReport carries the verdict, worked out from every finding even when locked', () => {
+    const r = ownerReport(result, { unlocked: false });
+    expect(r.verdict).toBe("Urgent: customers can't buy");
+    expect(r.grade).toBe('bad');
+  });
 });

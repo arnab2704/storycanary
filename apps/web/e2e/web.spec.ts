@@ -1,7 +1,19 @@
 import { expect, test, type Page } from '@playwright/test';
 import { startMockStore, type MockMode } from '@storecanary/scanner/mock-store';
 import { jargonIn } from '@storecanary/scanner/view';
-import { PRIVACY_NOTICE } from '../lib/config';
+import path from 'node:path';
+import { FOUNDER, PRIVACY_NOTICE } from '../lib/config';
+import { SqliteStore } from '../lib/store';
+
+/** Page views so far, read from the test server's own database. */
+function views() {
+  const store = new SqliteStore(path.join(process.env.E2E_DATA_DIR!, 'storecanary.db'));
+  try {
+    return store.views();
+  } finally {
+    store.close();
+  }
+}
 
 /** Every banned word in what the page shows (visible text only), with the line it is on. */
 async function jargonOnPage(page: Page): Promise<string[]> {
@@ -34,6 +46,8 @@ test('healthy store: live progress, then a report with no issues', async ({ page
   await expect(steps.first().getByText('Pass')).toBeVisible({ timeout: 60_000 });
   await page.waitForURL(/\/r\/[\w-]+$/, { timeout: 120_000 });
   await expect(page.getByRole('img', { name: 'Score 100 out of 100' })).toBeVisible();
+  await expect(page.locator('.report-head .verdict')).toHaveText('Looking good');
+  await expect(page.locator('.report-head .verdict')).toHaveClass(/good/);
   await expect(page.locator('.good-news')).toHaveText(/No issues found/);
   await expect(page.getByRole('button', { name: 'Email me this report' })).toBeVisible();
   await expect(page.locator('.journey li')).toHaveCount(7);
@@ -48,6 +62,8 @@ test('broken add-to-cart: live progress shows the problem, later steps are not r
   expect(await jargonOnPage(page)).toEqual([]); // the progress page, with a problem on it
   await page.waitForURL(/\/r\/[\w-]+$/, { timeout: 120_000 });
   await expect(page.getByRole('heading', { name: '"Add to cart" does not work' })).toBeVisible();
+  await expect(page.locator('.report-head .verdict')).toHaveText("Urgent: customers can't buy");
+  await expect(page.locator('.report-head .verdict')).toHaveClass(/bad/);
   await expect(page.locator('.finding .ev')).toHaveText('What we saw: Your store showed an error when we clicked Add to cart');
   await expect(page.locator('.journey li').filter({ hasText: 'Checkout' })).toContainText("We stopped here because Add to cart didn't work");
   expect(await jargonOnPage(page)).toEqual([]); // the report page
@@ -102,9 +118,13 @@ test('several problems: the top fix is free, the rest needs an email; technical 
   await fresh.close();
 });
 
-test('a report with nothing locked offers the same single form', async ({ page }) => {
+test('a report with nothing locked offers the same single form; views are counted once each', async ({ page }) => {
+  const before = views();
   await startScan(page, stores.healthy.url);
   await page.waitForURL(/\/r\/[\w-]+$/, { timeout: 120_000 });
+  await expect(page.locator('.report-head h1')).toBeVisible();
+  // The landing page, then moving on from the progress page to the report.
+  expect(views()).toEqual({ ...before, landing: before.landing + 1, report: before.report + 1 });
   const gate = page.locator('.gate');
   await expect(gate.getByRole('heading', { name: 'Get this report by email' })).toBeVisible();
   await expect(page.locator('#lead-email')).toHaveCount(1);
@@ -112,6 +132,7 @@ test('a report with nothing locked offers the same single form', async ({ page }
   await gate.getByPlaceholder('you@yourstore.com').fill('owner@mockthreads.example');
   await gate.getByRole('button', { name: 'Email me this report' }).click();
   await expect(page.locator('.good-news').last()).toHaveText("Thanks, we've saved your email address."); // box left unticked
+  expect(views().report).toBe(before.report + 1); // the page refreshing itself after the email is not a new view
 });
 
 test('the form explains what is wrong: no consent, unsafe address', async ({ page }) => {
@@ -157,4 +178,46 @@ test('the server refuses a scan without consent even if the page is bypassed', a
 test('screenshots of a report only serve files the report lists', async ({ request }) => {
   const res = await request.get('/r/doesnotexist/shots/..%2F..%2F.env');
   expect(res.status()).toBe(404);
+});
+
+test('landing page: "See an example report" opens the fixed sample, which is never a new scan', async ({ page }) => {
+  await page.goto('/');
+  const before = views();
+  await page.getByRole('link', { name: 'See an example report' }).click();
+  await page.waitForURL(/\/example$/);
+  await expect(page.locator('.example-note')).toContainText('This is an example report');
+  await expect(page.getByRole('heading', { level: 1, name: 'mockthreads.example' })).toBeVisible();
+  await expect(page.locator('.report-head .verdict')).toHaveText('Worth fixing');
+  await expect(page.getByRole('heading', { name: 'What to fix, most important first' })).toBeVisible();
+  await expect(page.locator('.finding')).toHaveCount(3); // every fix shown, no email needed
+  await expect(page.locator('#lead-email')).toHaveCount(0);
+  await expect(page.locator('.journey li')).toHaveCount(7);
+  await expect(page.locator('.journey img').last()).toHaveJSProperty('complete', true);
+  expect(await page.locator('.journey img').last().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  expect(await jargonOnPage(page)).toEqual([]);
+  const html = await page.content();
+  for (const secret of ['127.0.0.1', 'Technical details', 'JSON-LD', 'robots.txt']) expect(html).not.toContain(secret);
+  expect(views().example).toBe(before.example + 1);
+  expect((await page.request.get('/example/shots/..%2Freport.json')).status()).toBe(404);
+});
+
+test("landing page: who's behind this, with photo and LinkedIn link", async ({ page }) => {
+  await page.goto('/');
+  const who = page.locator('section.founder');
+  await expect(who.getByRole('heading', { name: "Who's behind this" })).toBeVisible();
+  await expect(who).toContainText(`I'm Arnab, a test manager with 14 years in retail and banking QA.`);
+  await expect(who.getByRole('link', { name: 'Find me on LinkedIn' })).toHaveAttribute('href', FOUNDER.linkedin);
+  const photo = who.getByRole('img', { name: 'Photo of Arnab' });
+  await expect(photo).toHaveAttribute('src', '/arnab.jpg');
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+});
+
+test('page views: a person counts, link previews and robots do not', async ({ page, request }) => {
+  const before = views();
+  await page.goto('/');
+  await page.reload();
+  await request.get('/', { headers: { 'user-agent': 'Googlebot/2.1' } });
+  expect(views().landing).toBe(before.landing + 2);
+  const cookies = await page.context().cookies();
+  expect(cookies).toEqual([]); // counting sets no cookies
 });

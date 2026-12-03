@@ -1,0 +1,159 @@
+{
+  "storeUrl": "https://mockthreads.example",
+  "platform": "shopify",
+  "startedAt": "2026-12-03T09:38:20.648Z",
+  "durationMs": 13334,
+  "device": "mobile",
+  "steps": [
+    {
+      "name": "Home page",
+      "status": "pass",
+      "url": "https://mockthreads.example/",
+      "durationMs": 91,
+      "detail": "Loaded \"Home – Mock Threads\"",
+      "screenshot": "01-home-page.png"
+    },
+    {
+      "name": "Find a product",
+      "status": "pass",
+      "url": "https://mockthreads.example/",
+      "durationMs": 95,
+      "detail": "Picked \"Organic Linen Shirt\"",
+      "technical": "https://mockthreads.example/products/linen-shirt",
+      "screenshot": "02-find-a-product.png"
+    },
+    {
+      "name": "Search",
+      "status": "pass",
+      "url": "https://mockthreads.example/search?q=Organic&type=product",
+      "durationMs": 64,
+      "detail": "Searching for \"Organic\" found 1 product",
+      "technical": "1 product links on the search page",
+      "screenshot": "03-search.png"
+    },
+    {
+      "name": "Product page",
+      "status": "pass",
+      "url": "https://mockthreads.example/products/linen-shirt",
+      "durationMs": 58,
+      "detail": "Price shown: £45.00",
+      "screenshot": "04-product-page.png"
+    },
+    {
+      "name": "Add to cart",
+      "status": "pass",
+      "url": "https://mockthreads.example/cart",
+      "durationMs": 97,
+      "detail": "The cart has 1 item",
+      "screenshot": "05-add-to-cart.png"
+    },
+    {
+      "name": "Cart",
+      "status": "pass",
+      "url": "https://mockthreads.example/cart",
+      "durationMs": 48,
+      "detail": "Item listed, checkout button visible",
+      "screenshot": "06-cart.png"
+    },
+    {
+      "name": "Checkout",
+      "status": "pass",
+      "url": "https://mockthreads.example/checkouts/cn/mock123",
+      "durationMs": 109,
+      "detail": "Checkout loaded with payment section; stopped before entering any details",
+      "screenshot": "07-checkout.png"
+    }
+  ],
+  "checks": [
+    {
+      "id": "bot-wall",
+      "category": "ai-readiness",
+      "label": "No security check or \"prove you're human\" puzzle before checkout",
+      "status": "pass"
+    },
+    {
+      "id": "robots-ai",
+      "category": "ai-readiness",
+      "label": "AI assistants are allowed to read your product pages",
+      "status": "fail",
+      "detail": "Not allowed: ChatGPT (browsing for a user), Claude (browsing for a user), Perplexity",
+      "technical": "robots.txt rules for /products/linen-shirt: disallowed for ChatGPT-User, Claude-User, PerplexityBot (Shopify: edit robots.txt.liquid)"
+    },
+    {
+      "id": "jsonld",
+      "category": "ai-readiness",
+      "label": "Your product details are readable by AI assistants (name, price, stock, barcode)",
+      "status": "fail",
+      "detail": "None of your product details are readable",
+      "technical": "No Product JSON-LD on the product page"
+    },
+    {
+      "id": "lcp",
+      "category": "speed-trust",
+      "label": "Your home page shows its main content quickly (on a phone)",
+      "status": "pass",
+      "detail": "Loads in 0.1 seconds (good is under 2.5)",
+      "technical": "LCP 0.1s, median of 3 loads: 0.3s, 0.1s, 0.1s (mobile)"
+    },
+    {
+      "id": "shipping-early",
+      "category": "speed-trust",
+      "label": "Shipping cost shown before checkout",
+      "status": "pass"
+    },
+    {
+      "id": "trust-links",
+      "category": "speed-trust",
+      "label": "Returns policy and contact details linked from the home page",
+      "status": "fail"
+    },
+    {
+      "id": "console",
+      "category": "speed-trust",
+      "label": "No hidden page errors while shopping",
+      "status": "pass"
+    }
+  ],
+  "findings": [
+    {
+      "id": "robots-ai",
+      "category": "ai-readiness",
+      "severity": "high",
+      "title": "Your store tells 3 AI shopping assistants not to read your products",
+      "fix": "These assistants are not allowed to read your product pages: ChatGPT (browsing for a user), Claude (browsing for a user), Perplexity. If you want them to recommend your products, ask your developer or theme provider to allow these assistants.",
+      "evidence": "Your store's instructions for AI assistants, checked for your product pages",
+      "technical": "robots.txt rules for /products/linen-shirt: disallowed for ChatGPT-User, Claude-User, PerplexityBot (Shopify: edit robots.txt.liquid)"
+    },
+    {
+      "id": "jsonld",
+      "category": "ai-readiness",
+      "severity": "high",
+      "title": "AI assistants cannot read your product details",
+      "fix": "AI assistants have to guess your price and stock, because your product pages don't list them in a form they can read. Update to a current Shopify theme, or ask your developer to add product details for AI assistants.",
+      "evidence": "Checked on your product page",
+      "technical": "No Product JSON-LD on the product page"
+    },
+    {
+      "id": "trust-links",
+      "category": "speed-trust",
+      "severity": "low",
+      "title": "No returns policy and contact details linked from your home page",
+      "fix": "Shoppers and AI assistants look for returns policy and contact details before trusting a new shop. Add links in your footer.",
+      "evidence": "Home page links"
+    }
+  ],
+  "metrics": {
+    "pageWeightKb": 1,
+    "lcpMs": 56,
+    "lcpSamplesMs": [
+      296,
+      56,
+      52
+    ]
+  },
+  "score": 67,
+  "blocked": false,
+  "summary": "A shopper can reach checkout, but we found 3 issues that may be costing you sales. Start with this one: Your store tells 3 AI shopping assistants not to read your products.",
+  "summarySource": "template",
+  "summaryFallbackReason": "ai-disabled"
+}

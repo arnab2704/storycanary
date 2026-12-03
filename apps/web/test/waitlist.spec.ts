@@ -113,6 +113,7 @@ test('stats count scans, report emails, sign-ups and "not for me" answers with t
     reportEmails: 3,
     waitlistSignups: 2,
     notForMe: 2,
+    views: { landing: 0, report: 0, example: 0 },
     reasons: ['Only if it covered Etsy too'],
   });
 });

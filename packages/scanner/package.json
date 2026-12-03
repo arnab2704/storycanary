@@ -3,6 +3,7 @@
   "version": "0.3.0",
   "exports": {
     "./view": "./src/report/view.ts",
+    "./scan": "./src/scan.ts",
     "./types": "./src/types.ts",
     "./guard": "./src/guard/url-guard.ts",
     "./worker-protocol": "./src/worker-protocol.ts",

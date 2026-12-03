@@ -26,7 +26,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <header className="site-header">
           <div className="wrap">
-            <Link href="/" className="brand">
+            <Link href="/" className="brand" prefetch={false}>
               <Mark />
               StoreCanary
             </Link>

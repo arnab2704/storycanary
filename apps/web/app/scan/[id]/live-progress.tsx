@@ -95,7 +95,7 @@ export function LiveProgress({ initial }: { initial: ScanStatusView }) {
             : s.message}
         </div>
         <p style={{ marginTop: 20 }}>
-          <Link className="btn secondary" href="/">Check a different store</Link>
+          <Link className="btn secondary" href="/" prefetch={false}>Check a different store</Link>
         </p>
       </section>
     );

@@ -14,6 +14,25 @@ export const CHECK_GROUPS = [
 export type Grade = 'good' | 'ok' | 'bad';
 export const scoreGrade = (score: number): Grade => (score >= 85 ? 'good' : score >= 60 ? 'ok' : 'bad');
 
+export interface Verdict {
+  label: string;
+  tone: Grade;
+}
+
+/**
+ * The plain label shown next to the score. Urgent means a score under 60 or any urgent finding. It says
+ * "customers can't buy" only when a journey step really failed before checkout. If checkout was reached, or
+ * bot protection stopped us (never the same as broken), it says "Needs attention".
+ */
+export function reportVerdict(r: Pick<ScanResult, 'score' | 'findings' | 'steps' | 'blocked'>): Verdict {
+  const urgent = r.score < 60 || r.findings.some((f) => f.severity === 'critical');
+  if (!urgent) return r.score >= 85 ? { label: 'Looking good', tone: 'good' } : { label: 'Worth fixing', tone: 'ok' };
+  const checkout = r.steps.find((s) => s.name === 'Checkout');
+  const reachedCheckout = checkout !== undefined && checkout.status !== 'skipped';
+  const cantBuy = !reachedCheckout && !r.blocked && r.steps.some((s) => s.status === 'fail');
+  return { label: cantBuy ? "Urgent: customers can't buy" : 'Needs attention', tone: 'bad' };
+}
+
 export const BLOCKED_NOTE =
   'Bot protection stopped our test shopper, so later steps were not checked. This is not the same as your checkout being broken.';
 export const SAFETY_FOOTER = 'StoreCanary never enters personal details or submits payment. It stops on the checkout page.';
@@ -33,7 +52,10 @@ export interface OwnerReport {
   durationMs: number;
   device: ScanResult['device'];
   score: number;
+  /** Colour of the score and its label; matches the verdict. */
   grade: Grade;
+  /** Plain label next to the score, such as "Looking good". */
+  verdict: string;
   blocked: boolean;
   summary: string;
   steps: OwnerStep[];
@@ -63,6 +85,7 @@ export function ownerEvidence(f: Pick<Finding, 'title' | 'fix' | 'evidence'>): s
  */
 export function ownerReport(r: ScanResult, opts: { unlocked: boolean }): OwnerReport {
   const findings = opts.unlocked ? r.findings : r.findings.slice(0, 1);
+  const verdict = reportVerdict(r); // from every finding, so locking never changes it
   return {
     storeUrl: r.storeUrl,
     host: new URL(r.storeUrl).host,
@@ -70,7 +93,8 @@ export function ownerReport(r: ScanResult, opts: { unlocked: boolean }): OwnerRe
     durationMs: r.durationMs,
     device: r.device,
     score: r.score,
-    grade: scoreGrade(r.score),
+    grade: verdict.tone,
+    verdict: verdict.label,
     blocked: r.blocked,
     summary: r.summary,
     steps: r.steps.map((s: StepResult) => ({ name: s.name, status: s.status, detail: s.detail, durationMs: s.durationMs, screenshot: s.screenshot })),
@@ -106,6 +130,7 @@ export const jargonIn = (text: string): string[] => JARGON.filter((j) => j.re.te
 /** Every piece of text the owner reads in a report. */
 export function ownerText(r: OwnerReport): string[] {
   return [
+    r.verdict,
     r.summary,
     ...r.steps.flatMap((s) => [s.name, s.detail]),
     ...r.findings.flatMap((f) => [f.title, f.fix, f.evidence]),

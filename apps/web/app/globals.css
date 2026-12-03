@@ -167,3 +167,18 @@ section.block > h2 { font-size: 18px; margin: 0 0 12px; }
   .gate form.email-form .btn { width: auto; grid-area: send; }
   .gate form.email-form .daily { grid-area: daily; }
 }
+
+/* Verdict next to the score */
+.verdict { display: inline-block; margin: 0 0 6px; padding: 2px 10px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+.verdict.good { color: var(--good); background: var(--good-bg); }
+.verdict.ok { color: var(--ok); background: var(--ok-bg); }
+.verdict.bad { color: var(--bad); background: var(--bad-bg); }
+
+/* Landing page: example report link, who's behind this */
+.example-link { margin: 8px 0 0; font-size: 15px; }
+.founder { display: flex; gap: 16px; align-items: flex-start; margin-top: 16px; }
+.founder img { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; flex: none; background: var(--line); }
+.founder p { margin: 0; }
+
+/* Example report banner */
+.alert.example-note { background: var(--ok-bg); border: 1px solid #f0d9b5; color: #5c3900; margin: 0 0 20px; }

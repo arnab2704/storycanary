@@ -38,6 +38,9 @@ Paste a mock store address into the form, tick the box and press **Scan my store
 - **Deletion requests.** `npm run delete-data -- someone@example.com` removes every record for that email address and prints what it deleted.
 - **Legal pages.** `/privacy` and `/terms` show `apps/web/content/privacy.md` and `apps/web/content/terms.md`. Edit those files; the pages update without a code change.
 - **Email form and daily-checks waitlist.** The report has one email form. Ticking "Also check my store every day" also adds a waitlist sign-up, stored apart from report emails; "Not for me" records an optional reason. `npm run stats` prints scans, report emails, sign-ups and "not for me" answers with their reasons. No emails are sent yet.
+- **Page views.** The landing page, report pages and `/example` count views on the server: one total per page per day, with no cookies and no IP addresses. `npm run stats` shows them, then the funnel from landing-page views to scans, report emails and waitlist sign-ups. Robots, link previews, headless browsers and a report refreshing itself after the email form are not counted.
+- **Example report.** `/example` shows a fixed scan of the `several-problems` mock store, saved in `apps/web/fixtures/example-report/`. The site never scans for it. After changing report wording, rebuild it with `npm run example:build -w @storecanary/web`, check the page and commit the folder.
+- **Who's behind this.** The landing-page section reads `FOUNDER` in `apps/web/lib/config.ts`. Replace the placeholder photo at `apps/web/public/arnab.jpg` and the LinkedIn address there.
 - **Free scans never use `--ai-nav`.** At most 2 scans run at once; the rest wait in a queue.
 - **Safety.** [SECURITY.md](SECURITY.md) explains how scans are kept away from private and internal addresses.
 
