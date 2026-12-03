@@ -114,6 +114,8 @@ test('stats count scans, report emails, sign-ups and "not for me" answers with t
     waitlistSignups: 2,
     notForMe: 2,
     views: { landing: 0, report: 0, example: 0 },
+    emails: {},
+    leftList: 0,
     reasons: ['Only if it covered Etsy too'],
   });
 });
@@ -124,7 +126,7 @@ test('retention also removes IP addresses from waitlist sign-ups and "not for me
   const old = NOW - 100 * DAY;
   store.joinWaitlist({ scanId: 'old', email: 'o@shop.example', ip: '203.0.113.1', noticeVersion: PRIVACY_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION, createdAt: old });
   store.decline({ scanId: 'old', reason: 'later', ip: '203.0.113.1', noticeVersion: PRIVACY_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION, createdAt: old });
-  expect(store.pruneIps(NOW, 90)).toEqual({ scans: 1, leads: 0, waitlist: 1, declines: 1 });
+  expect(store.pruneIps(NOW, 90)).toEqual({ scans: 1, leads: 0, waitlist: 1, declines: 1, emailLog: 0 });
   expect(store.waitlist()[0]).toMatchObject({ ip: undefined, email: 'o@shop.example' });
   expect(store.declines()[0]).toMatchObject({ ip: undefined, reason: 'later' });
 });

@@ -23,6 +23,37 @@ export const config = {
   /** Reports, screenshots and report emails are deleted after this many days (12 months) by `npm run db:prune`. */
   recordRetentionDays: Number(process.env.STORECANARY_RECORD_RETENTION_DAYS ?? 365),
   maxConcurrentScans: 2,
+  /** The site's public address, for links in emails (the report button, the leave link, the privacy policy). */
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/+$/, ''),
+};
+
+/**
+ * Email delivery. EMAIL_DRIVER picks the driver: "dev" (default) saves each email to data/outbox/ and, when
+ * MAILPIT_SMTP is set (e.g. localhost:1025), also sends it to Mailpit; "resend" sends through Resend's API.
+ */
+export const emailEnv = () => ({
+  driver: process.env.EMAIL_DRIVER || 'dev',
+  from: process.env.EMAIL_FROM || 'StoreCanary <reports@storecanary.localhost>',
+  replyTo: process.env.EMAIL_REPLY_TO || undefined,
+  resendApiKey: process.env.RESEND_API_KEY || undefined,
+  mailpitSmtp: process.env.MAILPIT_SMTP || undefined,
+  /** Optional logo at the top of emails (a full https:// address). No other images are ever used. */
+  logoUrl: process.env.EMAIL_LOGO_URL || undefined,
+  outboxDir: path.join(config.dataDir, 'outbox'),
+});
+
+/** At most this many emails to one address, and from one visitor IP address, in any 24 hours. */
+export const EMAIL_LIMITS = {
+  perAddress: { max: 3, windowMs: 24 * 60 * 60 * 1000 },
+  perIp: { max: 20, windowMs: 24 * 60 * 60 * 1000 },
+};
+
+/**
+ * Who sends the emails, shown in every email's footer. Replace the placeholder with the business or sole
+ * trader's name before sending real emails.
+ */
+export const OPERATOR = {
+  name: '[Operator]',
 };
 
 /** Versioned wording: each record stores the version the person agreed to or was shown. */

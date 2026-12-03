@@ -22,6 +22,6 @@ export default defineConfig({
     url: 'http://localhost:3100',
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { DEV_ALLOW_LOCAL: '1', STORECANARY_DATA_DIR: dataDir, NEXT_DIST_DIR: '.next-e2e', ANTHROPIC_API_KEY: '' },
+    env: { DEV_ALLOW_LOCAL: '1', STORECANARY_DATA_DIR: dataDir, NEXT_DIST_DIR: '.next-e2e', ANTHROPIC_API_KEY: '', PUBLIC_BASE_URL: 'http://localhost:3100', EMAIL_DRIVER: 'dev', MAILPIT_SMTP: '', RESEND_API_KEY: '' },
   },
 });

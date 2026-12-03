@@ -25,7 +25,8 @@ store.close();
 console.log(
   `Retention: IP addresses older than ${ipDays} days. Removed IP addresses from ${s(r.ips.scans, 'scan')}, ${s(r.ips.leads, 'report email')}, ` +
     `${s(r.ips.waitlist, 'waitlist sign-up')} and ${r.ips.declines} "not for me" answer${r.ips.declines === 1 ? '' : 's'}; ` +
-    `unlinked ${r.declinesUnlinked} "not for me" answer${r.declinesUnlinked === 1 ? '' : 's'} (kept without email or IP).`,
+    `unlinked ${r.declinesUnlinked} "not for me" answer${r.declinesUnlinked === 1 ? '' : 's'} (kept without email or IP); ` +
+    `deleted ${s(r.emailLogDeleted, 'email send-log entry')}.`.replace('entrys', 'entries'),
 );
 console.log(
   `Retention: reports and report emails older than ${recordDays} days. Deleted ${s(r.reportsDeleted, 'report')} (with ${r.reportsDeleted === 1 ? 'its' : 'their'} screenshots) and ${s(r.reportEmailsDeleted, 'report email')}.`,

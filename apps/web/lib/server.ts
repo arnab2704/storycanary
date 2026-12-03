@@ -4,7 +4,9 @@
  */
 import path from 'node:path';
 import { UrlGuard } from '@storecanary/scanner/guard';
-import { config } from './config';
+import { config, emailEnv, OPERATOR } from './config';
+import { createSender, type EmailSender } from './email';
+import { MailService } from './mail';
 import { ScanService } from './scans';
 import { SqliteStore } from './store';
 import { processRunner } from './worker-runner';
@@ -12,6 +14,21 @@ import { processRunner } from './worker-runner';
 interface Services {
   store: SqliteStore;
   scans: ScanService;
+  mail: MailService;
+}
+
+/**
+ * The configured email driver. A mistake in .env (say EMAIL_DRIVER=resend without RESEND_API_KEY) is printed
+ * once and every send then fails and is logged, rather than taking the whole site down.
+ */
+function sender(): EmailSender {
+  try {
+    return createSender(emailEnv());
+  } catch (e) {
+    const message = (e as Error).message;
+    console.error(`[email] ${message}. No emails will be sent until this is fixed.`);
+    return { name: 'misconfigured', send: async () => ({ ok: false, error: message }) };
+  }
 }
 
 const g = globalThis as typeof globalThis & { __storecanary?: Services };
@@ -28,7 +45,8 @@ export function services(): Services {
       maxConcurrent: config.maxConcurrentScans,
     });
     scans.recover();
-    g.__storecanary = { store, scans };
+    const mail = new MailService({ store, sender: sender(), ctx: { operator: OPERATOR.name, baseUrl: config.publicBaseUrl, logoUrl: emailEnv().logoUrl } });
+    g.__storecanary = { store, scans, mail };
   }
   return g.__storecanary;
 }
@@ -43,6 +61,8 @@ export function clientIp(h: Headers): string {
   return first.replace(/^::ffff:/, '');
 }
 
+/** This browser's last report-email result for a report ("sent", "limited", …), to say what happened. */
+export const emailedCookie = (scanId: string) => `sc_emailed_${scanId}`;
 export const unlockCookie = (scanId: string) => `sc_unlock_${scanId}`;
 /** Remembers this browser's waitlist answer for a report: "joined" or "declined". */
 export const waitlistCookie = (scanId: string) => `sc_waitlist_${scanId}`;

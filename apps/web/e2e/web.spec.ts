@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { startMockStore, type MockMode } from '@storecanary/scanner/mock-store';
 import { jargonIn } from '@storecanary/scanner/view';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { FOUNDER, PRIVACY_NOTICE } from '../lib/config';
 import { SqliteStore } from '../lib/store';
@@ -20,6 +21,25 @@ async function jargonOnPage(page: Page): Promise<string[]> {
   const text = await page.locator('body').innerText();
   return text.split('\n').flatMap((line) => jargonIn(line).map((w) => `${w}: ${line}`));
 }
+
+/** Emails the test server saved to its outbox (the dev driver), as { file, eml } for .eml files, oldest first. */
+function outbox(kind?: string) {
+  const dir = path.join(process.env.E2E_DATA_DIR!, 'outbox');
+  let files: string[] = [];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.eml') && (!kind || f.includes(`-${kind}-`))).sort();
+  } catch {
+    // nothing sent yet
+  }
+  return files.map((file) => ({ file, eml: readFileSync(path.join(dir, file), 'utf8') }));
+}
+
+/** The decoded text/plain part of an .eml. */
+const plainText = (eml: string) => {
+  const part = eml.split('Content-Type: text/plain; charset=utf-8')[1];
+  const body = part.split('\r\n\r\n')[1].split('\r\n--')[0];
+  return Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString('utf8');
+};
 
 const stores: Record<string, { url: string; close: () => Promise<void> }> = {};
 test.beforeAll(async () => {
@@ -111,9 +131,37 @@ test('several problems: the top fix is free, the rest needs an email; technical 
   await gate.getByRole('button', { name: 'Email me this report' }).click();
   await expect(page.getByRole('heading', { name: 'What to fix, most important first' })).toBeVisible();
   await expect(page.locator('.finding')).toHaveCount(lockedCount + 1);
-  await expect(page.locator('.good-news')).toHaveText("Thanks, we've saved your email address. You're also on the early-access list for daily checks.");
+  await expect(page.locator('.good-news')).toHaveText(
+    "We've emailed you a copy of this report. If it isn't there in a few minutes, check your spam folder. You're also on the early-access list for daily checks.",
+  );
   await expect(page.locator('#lead-email')).toHaveCount(0);
   expect(await jargonOnPage(page)).toEqual([]); // every fix, unlocked
+
+  // The report email (every fix, a button to the report) and the list confirmation with a working leave link.
+  const reportId = page.url().split('/r/')[1];
+  const [report] = outbox('report').filter((m) => m.eml.includes('To: owner@mockthreads.example'));
+  expect(report.eml).toMatch(/^Subject: =\?UTF-8\?B\?/m);
+  const text = plainText(report.eml);
+  expect(text).toMatch(/^Score: \d+\/100 — /m);
+  expect(text).toContain(`See your full report: http://localhost:3100/r/${reportId}`);
+  expect(text.match(/^\d+\. \[/gm)).toHaveLength(lockedCount + 1);
+  const [confirm] = outbox('waitlist-confirm');
+  const leave = plainText(confirm.eml).match(/click here to leave: (\S+)/)![1];
+  expect(confirm.eml).toContain(`List-Unsubscribe: <${leave}>`);
+  const onList = () => {
+    const store = new SqliteStore(path.join(process.env.E2E_DATA_DIR!, 'storecanary.db'));
+    try {
+      return store.waitlist().filter((w) => w.email === 'owner@mockthreads.example').length;
+    } finally {
+      store.close();
+    }
+  };
+  expect(onList()).toBe(1);
+  const leaving = await page.context().newPage();
+  await leaving.goto(leave);
+  await expect(leaving.getByRole('heading', { name: "You've left the list" })).toBeVisible();
+  expect(onList()).toBe(0);
+  await leaving.close();
 
   // A visitor without the cookie still sees the locked version.
   const fresh = await page.context().browser()!.newContext();
@@ -145,9 +193,10 @@ test('a report with nothing locked offers the same single form; views are counte
   await expect(gate.getByRole('heading', { name: 'Get this report by email' })).toBeVisible();
   await expect(page.locator('#lead-email')).toHaveCount(1);
   await expect(gate.getByRole('checkbox', { name: /Also check my store every day/ })).not.toBeChecked();
-  await gate.getByPlaceholder('you@yourstore.com').fill('owner@mockthreads.example');
+  await gate.getByPlaceholder('you@yourstore.com').fill('shop@mockthreads.example');
   await gate.getByRole('button', { name: 'Email me this report' }).click();
-  await expect(page.locator('.good-news').last()).toHaveText("Thanks, we've saved your email address."); // box left unticked
+  await expect(page.locator('.good-news').last()).toHaveText("We've emailed you a copy of this report. If it isn't there in a few minutes, check your spam folder."); // box left unticked
+  expect(outbox('waitlist-confirm').filter((m) => m.eml.includes('To: shop@'))).toHaveLength(0);
   expect(views().report).toBe(before.report + 1); // the page refreshing itself after the email is not a new view
 });
 

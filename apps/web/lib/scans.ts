@@ -12,11 +12,11 @@ import { DEVICES, FREE_DEVICES, parseDevices, type DeviceId } from '@storecanary
 import { CONSENT_MISSING, CONSENT_VERSION, LIMITS, PRIVACY_NOTICE_VERSION, WAITLIST_OFFER_VERSION } from './config';
 import type { JobQueue } from './queue';
 import { InProcessQueue } from './queue';
-import type { LeadStore, ScanRecord, ScanStore, WaitlistStore } from './store';
+import type { LeadStore, MailStore, ScanRecord, ScanStore, WaitlistStore } from './store';
 import type { ScanRunner } from './worker-runner';
 
 export interface ScanServiceDeps {
-  store: ScanStore & LeadStore & WaitlistStore;
+  store: ScanStore & LeadStore & WaitlistStore & MailStore;
   guard: UrlGuard;
   runner: ScanRunner;
   /** Where each scan's report folder goes: <reportsDir>/<id>. */
@@ -188,14 +188,15 @@ export class ScanService {
   /**
    * The report's email form: stores the report email (lead) and returns the token that unlocks the full report.
    * With the daily-checks box ticked (daily === true, nothing else counts), it also adds a waitlist sign-up,
-   * stored apart from report emails.
+   * stored apart from report emails. An address that has left the list is never added back.
+   * `newOnList` is true only the first time an address joins (that's when the confirmation email goes out).
    */
   addLead(
     scanId: string,
     emailInput: unknown,
     ip: string,
     opts: { daily?: unknown } = {},
-  ): { ok: true; token: string; joinedWaitlist: boolean } | { ok: false; message: string } {
+  ): { ok: true; token: string; email: string; joinedWaitlist: boolean; newOnList: boolean; leaveToken?: string } | { ok: false; message: string } {
     const rec = this.deps.store.get(scanId);
     if (!rec || rec.status !== 'done') return { ok: false, message: 'This report is not ready yet.' };
     const email = validEmail(emailInput);
@@ -203,11 +204,13 @@ export class ScanService {
     const token = randomBytes(18).toString('base64url');
     const createdAt = this.now();
     this.deps.store.add({ scanId, email, ip, noticeVersion: PRIVACY_NOTICE_VERSION, createdAt, token });
-    const joinedWaitlist = opts.daily === true;
+    const existing = this.deps.store.waitlistToken(email);
+    const joinedWaitlist = opts.daily === true && !this.deps.store.hasLeft(email);
+    const leaveToken = existing ?? (joinedWaitlist ? randomBytes(18).toString('base64url') : undefined);
     if (joinedWaitlist) {
-      this.deps.store.joinWaitlist({ scanId, email: email.toLowerCase(), ip, noticeVersion: PRIVACY_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION, createdAt });
+      this.deps.store.joinWaitlist({ scanId, email: email.toLowerCase(), ip, noticeVersion: PRIVACY_NOTICE_VERSION, offerVersion: WAITLIST_OFFER_VERSION, createdAt, leaveToken });
     }
-    return { ok: true, token, joinedWaitlist };
+    return { ok: true, token, email, joinedWaitlist, newOnList: joinedWaitlist && !existing, ...(leaveToken ? { leaveToken } : {}) };
   }
 
   unlocked(scanId: string, token: string | undefined): boolean {

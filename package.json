@@ -17,6 +17,10 @@
     "scan": "npm run scan -w @storecanary/scanner --",
     "smoke": "npm run smoke -w @storecanary/scanner --",
     "test": "npm test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "dev:mail": "npm run dev:mail -w @storecanary/web",
+    "email:tracking-off": "npm run email:tracking-off -w @storecanary/web",
+    "leave-list": "npm run leave-list -w @storecanary/web --",
+    "email:render": "npm run email:render -w @storecanary/web"
   }
 }

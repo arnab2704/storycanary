@@ -22,6 +22,7 @@ AI shopper that checks whether customers **and AI shopping agents** can buy from
 
 ## Layout (web: `apps/web/`)
 - `lib/scans.ts` — consent, URL safety, rate limits, queue, email gate. `lib/store.ts` — SQLite (`node:sqlite`) behind `ScanStore`/`LeadStore`. `lib/queue.ts` — `JobQueue`, max 2 running.
+- `lib/email/` — `EmailSender` drivers (dev outbox + Mailpit, Resend) and the email templates. `lib/mail.ts` — per-address/IP limits, left-list check, send log. Tests use a fake sender; never call Resend in tests.
 - Owner pages render `ownerReport()` from the scanner, built on the server; developer-only data never reaches the browser.
 - `test/` unit tests, `e2e/` browser tests against `next dev` on port 3100 with a temporary data folder.
 

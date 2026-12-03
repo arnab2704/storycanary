@@ -28,7 +28,7 @@ test('removes every record for the email (any capitalisation), and the IP addres
   const store = new SqliteStore(':memory:');
   seed(store);
   const r = store.deleteByEmail(' JO@shop.example ');
-  expect(r).toEqual({ reportEmails: 2, waitlistSignups: 1, scansWithIpRemoved: ['scana', 'scanb'], declinesUnlinked: 1, emailRemovedFromAnswers: 1 });
+  expect(r).toEqual({ reportEmails: 2, waitlistSignups: 1, emailLogEntries: 0, scansWithIpRemoved: ['scana', 'scanb'], declinesUnlinked: 1, emailRemovedFromAnswers: 1 });
 
   expect(store.forScan('scana')).toEqual([]);
   expect(store.forScan('scanb')).toEqual([]);
@@ -40,7 +40,7 @@ test('removes every record for the email (any capitalisation), and the IP addres
   // Nothing else touched.
   expect(store.forScan('other')).toEqual([expect.objectContaining({ email: 'sam@other.example', ip: '203.0.113.9' })]);
   expect(store.get('other')).toMatchObject({ visitorIp: '203.0.113.1' });
-  expect(store.deleteByEmail('jo@shop.example')).toEqual({ reportEmails: 0, waitlistSignups: 0, scansWithIpRemoved: [], declinesUnlinked: 0, emailRemovedFromAnswers: 0 });
+  expect(store.deleteByEmail('jo@shop.example')).toEqual({ reportEmails: 0, waitlistSignups: 0, emailLogEntries: 0, scansWithIpRemoved: [], declinesUnlinked: 0, emailRemovedFromAnswers: 0 });
 });
 
 test('npm run delete-data -- <email> prints what was deleted; a missing or bad address deletes nothing', () => {

@@ -7,6 +7,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 import type { ScanProgress } from '@storecanary/scanner/types';
+import { emailHash, normaliseEmail } from './email/address';
 
 export type ScanStatus = 'queued' | 'running' | 'done' | 'unsafe' | 'error';
 
@@ -88,6 +89,8 @@ export interface WaitlistSignup {
   /** Which price and offer wording the visitor saw. */
   offerVersion: string;
   createdAt: number;
+  /** Random; the one-click leave link. Every sign-up for one address shares the same token. */
+  leaveToken?: string;
 }
 
 /** A "Not for me" answer; the reason is optional free text. */
@@ -108,6 +111,44 @@ export interface WaitlistStore {
   decline(d: WaitlistDecline): void;
   waitlist(): WaitlistSignup[];
   declines(): WaitlistDecline[];
+  /** The address's leave token when it is on the list (any capitalisation), otherwise undefined. */
+  waitlistToken(email: string): string | undefined;
+}
+
+export type EmailStatus = 'sent' | 'failed' | 'limited' | 'left-list';
+
+/** One send attempt. Never the email's body: only what's needed to troubleshoot and to apply the limits. */
+export interface EmailLogEntry {
+  createdAt: number;
+  kind: string;
+  scanId?: string;
+  /** emailHash() of the recipient. */
+  toHash: string;
+  /** "o***@shop.example". */
+  toMasked: string;
+  /** The visitor's IP address that asked for it; removed by retention. */
+  ip?: string;
+  driver: string;
+  status: EmailStatus;
+  /** The driver's message id (the outbox file name, or Resend's id). */
+  providerId?: string;
+  error?: string;
+}
+
+/** Email sending: the send log (for limits and troubleshooting) and the addresses that left the list. */
+export interface MailStore {
+  logEmail(e: EmailLogEntry): void;
+  /** Emails sent or attempted (not ones refused by a limit) to an address, or for an IP address, since a time. */
+  emailsSince(by: { toHash: string } | { ip: string }, since: number): number;
+  /** Has this address left the list? Checked by its fingerprint, so the address itself isn't kept. */
+  hasLeft(email: string): boolean;
+  /**
+   * The one-click leave link: removes every sign-up for the token's address and remembers (as a fingerprint)
+   * that it left. Returns false for an unknown or already-used token.
+   */
+  leaveByToken(token: string, now: number): boolean;
+  /** For "Reply STOP": the same, by address. Returns how many sign-ups were removed. */
+  leaveByEmail(email: string, now: number): number;
 }
 
 /** Pages whose views are counted. */
@@ -122,6 +163,10 @@ export interface Stats {
   notForMe: number;
   /** Page views counted on the server, all time. Only daily totals are stored: no cookies, IPs or visitors. */
   views: Record<PageName, number>;
+  /** Send attempts by status, all time (within the log's retention). */
+  emails: Partial<Record<EmailStatus, number>>;
+  /** Addresses that left the daily-checks list. */
+  leftList: number;
   /** Non-empty "what would make it worth it?" answers, oldest first. */
   reasons: string[];
 }
@@ -131,6 +176,7 @@ export interface PruneResult {
   leads: number;
   waitlist: number;
   declines: number;
+  emailLog: number;
 }
 
 const SCHEMA = `
@@ -188,6 +234,25 @@ CREATE TABLE IF NOT EXISTS page_views (
   views INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, page)
 );
+CREATE TABLE IF NOT EXISTS email_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  scan_id TEXT,
+  to_hash TEXT NOT NULL,
+  to_masked TEXT NOT NULL,
+  ip TEXT,
+  driver TEXT NOT NULL,
+  status TEXT NOT NULL,
+  provider_id TEXT,
+  error TEXT
+);
+CREATE INDEX IF NOT EXISTS email_log_to ON email_log (to_hash, created_at);
+CREATE INDEX IF NOT EXISTS email_log_ip ON email_log (ip, created_at);
+CREATE TABLE IF NOT EXISTS email_left_list (
+  email_hash TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
 `;
 
 type Row = Record<string, string | number | null>;
@@ -230,6 +295,8 @@ function replaceIgnoringCase(text: string, needle: string, by: string): string {
 export interface DeletionResult {
   reportEmails: number;
   waitlistSignups: number;
+  /** Send-log entries for this address. */
+  emailLogEntries: number;
   /** Scans whose visitor and consent IP addresses were removed, because a deleted email was given on them. */
   scansWithIpRemoved: string[];
   /** "Not for me" answers on those scans, kept but no longer linked to the scan or an IP address. */
@@ -238,7 +305,7 @@ export interface DeletionResult {
   emailRemovedFromAnswers: number;
 }
 
-export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
+export class SqliteStore implements ScanStore, LeadStore, WaitlistStore, MailStore {
   readonly db: DatabaseSyncType;
 
   /** ':memory:' for tests. */
@@ -322,8 +389,63 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
 
   joinWaitlist(s: WaitlistSignup): void {
     this.db
-      .prepare('INSERT OR IGNORE INTO waitlist (scan_id, email, ip, notice_version, offer_version, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(s.scanId, s.email, s.ip ?? null, s.noticeVersion, s.offerVersion, s.createdAt);
+      .prepare('INSERT OR IGNORE INTO waitlist (scan_id, email, ip, notice_version, offer_version, created_at, leave_token) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(s.scanId, s.email, s.ip ?? null, s.noticeVersion, s.offerVersion, s.createdAt, s.leaveToken ?? null);
+  }
+
+  waitlistToken(email: string): string | undefined {
+    const r = this.db.prepare('SELECT leave_token FROM waitlist WHERE lower(email) = ? AND leave_token IS NOT NULL ORDER BY id LIMIT 1').get(normaliseEmail(email)) as Row | undefined;
+    return (r?.leave_token as string | undefined) ?? undefined;
+  }
+
+  logEmail(e: EmailLogEntry): void {
+    this.db
+      .prepare('INSERT INTO email_log (created_at, kind, scan_id, to_hash, to_masked, ip, driver, status, provider_id, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(e.createdAt, e.kind, e.scanId ?? null, e.toHash, e.toMasked, e.ip ?? null, e.driver, e.status, e.providerId ?? null, e.error ?? null);
+  }
+
+  emailsSince(by: { toHash: string } | { ip: string }, since: number): number {
+    const [col, value] = 'toHash' in by ? ['to_hash', by.toHash] : ['ip', by.ip];
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM email_log WHERE ${col} = ? AND created_at >= ? AND status IN ('sent', 'failed')`).get(value, since) as { n: number }).n;
+  }
+
+  /** Send attempts, newest first, for troubleshooting (no email bodies are ever stored). */
+  emailLog(limit = 50): EmailLogEntry[] {
+    return (this.db.prepare('SELECT * FROM email_log ORDER BY id DESC LIMIT ?').all(limit) as Row[]).map((r) => ({
+      createdAt: r.created_at as number,
+      kind: r.kind as string,
+      scanId: (r.scan_id as string | null) ?? undefined,
+      toHash: r.to_hash as string,
+      toMasked: r.to_masked as string,
+      ip: (r.ip as string | null) ?? undefined,
+      driver: r.driver as string,
+      status: r.status as EmailStatus,
+      providerId: (r.provider_id as string | null) ?? undefined,
+      error: (r.error as string | null) ?? undefined,
+    }));
+  }
+
+  hasLeft(email: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM email_left_list WHERE email_hash = ?').get(emailHash(email));
+  }
+
+  leaveByToken(token: string, now: number): boolean {
+    if (!token) return false;
+    const r = this.db.prepare('SELECT email FROM waitlist WHERE leave_token = ? LIMIT 1').get(token) as Row | undefined;
+    if (!r) return false;
+    this.leaveByEmail(r.email as string, now);
+    return true;
+  }
+
+  leaveByEmail(email: string, now: number): number {
+    const removed = Number(this.db.prepare('DELETE FROM waitlist WHERE lower(email) = ?').run(normaliseEmail(email)).changes);
+    this.db.prepare('INSERT OR IGNORE INTO email_left_list (email_hash, created_at) VALUES (?, ?)').run(emailHash(email), now);
+    return removed;
+  }
+
+  /** Retention: deletes send-log rows recorded before a time. */
+  deleteEmailLogBefore(cutoff: number): number {
+    return Number(this.db.prepare('DELETE FROM email_log WHERE created_at < ?').run(cutoff).changes);
   }
 
   decline(d: WaitlistDecline): void {
@@ -344,6 +466,7 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
       noticeVersion: r.notice_version as string,
       offerVersion: r.offer_version as string,
       createdAt: r.created_at as number,
+      leaveToken: (r.leave_token as string | null) ?? undefined,
     }));
   }
 
@@ -362,6 +485,8 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
   private migrate(): void {
     const cols = (t: string) => this.db.prepare(`PRAGMA table_info(${t})`).all() as { name: string; notnull: number }[];
     if (!cols('scans').some((c) => c.name === 'report_deleted_at')) this.db.exec('ALTER TABLE scans ADD COLUMN report_deleted_at INTEGER');
+    if (!cols('waitlist').some((c) => c.name === 'leave_token')) this.db.exec('ALTER TABLE waitlist ADD COLUMN leave_token TEXT');
+    this.db.exec('CREATE INDEX IF NOT EXISTS waitlist_leave ON waitlist (leave_token)');
     // "Not for me" answers can now outlive their link to a scan: scan_id must allow NULL.
     if (cols('waitlist_declines').find((c) => c.name === 'scan_id')?.notnull) {
       this.db.exec(`BEGIN;
@@ -415,6 +540,8 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
     try {
       const reportEmails = Number(this.db.prepare('DELETE FROM leads WHERE lower(email) = ?').run(email).changes);
       const waitlistSignups = Number(this.db.prepare('DELETE FROM waitlist WHERE lower(email) = ?').run(email).changes);
+      // The send log goes too. If the address left the list, its fingerprint stays, so it is never emailed again.
+      const emailLogEntries = Number(this.db.prepare('DELETE FROM email_log WHERE to_hash = ?').run(emailHash(email)).changes);
       const clearIps = this.db.prepare('UPDATE scans SET visitor_ip = NULL, consent_ip = NULL WHERE id = ?');
       const unlink = this.db.prepare('UPDATE waitlist_declines SET scan_id = NULL, ip = NULL WHERE scan_id = ?');
       let declinesUnlinked = 0;
@@ -428,7 +555,7 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
       const setReason = this.db.prepare('UPDATE waitlist_declines SET reason = ? WHERE id = ?');
       for (const r of mentions) setReason.run(replaceIgnoringCase(r.reason, email, '[email removed]'), r.id);
       this.db.exec('COMMIT');
-      return { reportEmails, waitlistSignups, scansWithIpRemoved: scanIds, declinesUnlinked, emailRemovedFromAnswers: mentions.length };
+      return { reportEmails, waitlistSignups, emailLogEntries, scansWithIpRemoved: scanIds, declinesUnlinked, emailRemovedFromAnswers: mentions.length };
     } catch (err) {
       this.db.exec('ROLLBACK');
       throw err;
@@ -446,6 +573,10 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
       waitlistSignups: count('SELECT COUNT(*) AS n FROM waitlist'),
       notForMe: count('SELECT COUNT(*) AS n FROM waitlist_declines'),
       views: this.views(),
+      emails: Object.fromEntries(
+        (this.db.prepare('SELECT status, COUNT(*) AS n FROM email_log GROUP BY status ORDER BY status').all() as { status: EmailStatus; n: number }[]).map((r) => [r.status, r.n]),
+      ),
+      leftList: count('SELECT COUNT(*) AS n FROM email_left_list'),
       reasons: reasons.map((r) => r.reason),
     };
   }
@@ -472,7 +603,7 @@ export class SqliteStore implements ScanStore, LeadStore, WaitlistStore {
     const cutoff = now - days * 24 * 60 * 60 * 1000;
     const scans = this.db.prepare('UPDATE scans SET visitor_ip = NULL, consent_ip = NULL WHERE created_at < ? AND (visitor_ip IS NOT NULL OR consent_ip IS NOT NULL)').run(cutoff);
     const ip = (table: string) => Number(this.db.prepare(`UPDATE ${table} SET ip = NULL WHERE created_at < ? AND ip IS NOT NULL`).run(cutoff).changes);
-    return { scans: Number(scans.changes), leads: ip('leads'), waitlist: ip('waitlist'), declines: ip('waitlist_declines') };
+    return { scans: Number(scans.changes), leads: ip('leads'), waitlist: ip('waitlist'), declines: ip('waitlist_declines'), emailLog: ip('email_log') };
   }
 
   close(): void {

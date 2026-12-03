@@ -13,7 +13,11 @@
     "example:build": "tsx scripts/make-example-report.ts",
     "test": "playwright test && playwright test -c playwright.e2e.config.ts --grep-invert @screenshots",
     "typecheck": "tsc --noEmit",
-    "screenshots": "playwright test -c playwright.e2e.config.ts --grep @screenshots"
+    "screenshots": "playwright test -c playwright.e2e.config.ts --grep @screenshots",
+    "dev:mail": "docker run --rm --name storecanary-mailpit -p 8025:8025 -p 1025:1025 axllent/mailpit",
+    "email:tracking-off": "tsx scripts/email-tracking-off.ts",
+    "leave-list": "tsx scripts/leave-list.ts",
+    "email:render": "tsx scripts/render-email.ts"
   },
   "dependencies": {
     "@storecanary/scanner": "*",

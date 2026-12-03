@@ -27,6 +27,9 @@ console.log(`Report emails:      ${s.reportEmails}`);
 console.log(`Waitlist sign-ups:  ${s.waitlistSignups}${rate}`);
 console.log(`Not for me:         ${s.notForMe}`);
 console.log(`Offer shown:        ${WAITLIST_OFFER}`);
+const emails = Object.entries(s.emails).map(([k, n]) => `${n} ${k}`).join(', ');
+console.log(`Emails:             ${emails || 'none yet'}`);
+console.log(`Left the list:      ${s.leftList}`);
 console.log('');
 console.log(
   `Funnel: ${plural(s.views.landing, 'landing page view')} → ${plural(s.scans, 'scan')}${pct(s.scans, s.views.landing)}` +

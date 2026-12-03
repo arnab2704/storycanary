@@ -21,7 +21,7 @@ test('pruning removes visitor, consent and lead IP addresses older than the rete
   seed(store, 'old', 91);
   seed(store, 'edge', 89);
   seed(store, 'new', 1);
-  expect(store.pruneIps(NOW, 90)).toEqual({ scans: 1, leads: 1, waitlist: 0, declines: 0 });
+  expect(store.pruneIps(NOW, 90)).toEqual({ scans: 1, leads: 1, waitlist: 0, declines: 0, emailLog: 0 });
 
   expect(store.get('old')).toMatchObject({ visitorIp: undefined, consentIp: undefined, consentAt: NOW - 91 * DAY, consentVersion: CONSENT_VERSION });
   expect(store.forScan('old')).toEqual([expect.objectContaining({ ip: undefined, email: 'old@example.com', noticeVersion: PRIVACY_NOTICE_VERSION })]);
@@ -29,14 +29,14 @@ test('pruning removes visitor, consent and lead IP addresses older than the rete
     expect(store.get(id)).toMatchObject({ visitorIp: '203.0.113.1', consentIp: '203.0.113.1' });
     expect(store.forScan(id)[0].ip).toBe('203.0.113.1');
   }
-  expect(store.pruneIps(NOW, 90)).toEqual({ scans: 0, leads: 0, waitlist: 0, declines: 0 }); // running it again changes nothing
+  expect(store.pruneIps(NOW, 90)).toEqual({ scans: 0, leads: 0, waitlist: 0, declines: 0, emailLog: 0 }); // running it again changes nothing
 });
 
 test('the retention period is a setting', () => {
   const store = new SqliteStore(':memory:');
   seed(store, 'a', 10);
-  expect(store.pruneIps(NOW, 30)).toEqual({ scans: 0, leads: 0, waitlist: 0, declines: 0 });
-  expect(store.pruneIps(NOW, 7)).toEqual({ scans: 1, leads: 1, waitlist: 0, declines: 0 });
+  expect(store.pruneIps(NOW, 30)).toEqual({ scans: 0, leads: 0, waitlist: 0, declines: 0, emailLog: 0 });
+  expect(store.pruneIps(NOW, 7)).toEqual({ scans: 1, leads: 1, waitlist: 0, declines: 0, emailLog: 0 });
 });
 
 test('npm run db:prune prunes the real database file using STORECANARY_RETENTION_DAYS', () => {

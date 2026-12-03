@@ -4,13 +4,21 @@ import type { Metadata } from 'next';
 import { ownerReport } from '@storecanary/scanner/view';
 import { PRIVACY_NOTICE, WAITLIST_OFFER } from '@/lib/config';
 import { loadReport } from '@/lib/report';
-import { services, unlockCookie, waitlistCookie } from '@/lib/server';
+import { emailedCookie, services, unlockCookie, waitlistCookie } from '@/lib/server';
 import { countView } from '@/lib/visits';
 import { ReportView } from '../report-view';
 import { EmailForm } from './email-form';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Your store report · StoreCanary', robots: { index: false } };
+
+/** What happened to the report email, in the words shown under the report. */
+const EMAILED: Record<string, string> = {
+  sent: "We've emailed you a copy of this report. If it isn't there in a few minutes, check your spam folder.",
+  limited: "We couldn't email a copy this time, because we limit how many emails go to one address each day. Your full report is below.",
+  'left-list': "We couldn't email a copy to this address. Your full report is below.",
+  failed: "We couldn't send the email just now. Your full report is below.",
+};
 
 export default async function ReportPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,6 +32,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
   const jar = await cookies();
   const token = jar.get(unlockCookie(id))?.value;
   const answer = jar.get(waitlistCookie(id))?.value;
+  const emailed = EMAILED[jar.get(emailedCookie(id))?.value ?? ''] ?? "Thanks, we've saved your email address.";
   const answered = answer === 'joined' || answer === 'declined' ? answer : undefined;
   // Built on the server: when locked, the other findings are never sent to the browser at all.
   const unlocked = services().scans.unlocked(id, token);
@@ -47,7 +56,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
 
   const emailBlock = unlocked ? (
     <div className="good-news">
-      Thanks, we&apos;ve saved your email address.
+      {emailed}
       {answered === 'joined' && " You're also on the early-access list for daily checks."}
     </div>
   ) : (

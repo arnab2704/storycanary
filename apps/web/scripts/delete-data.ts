@@ -17,13 +17,14 @@ const store = new SqliteStore(path.join(config.dataDir, 'storecanary.db'));
 const r = store.deleteByEmail(email);
 store.close();
 
-const total = r.reportEmails + r.waitlistSignups + r.scansWithIpRemoved.length + r.declinesUnlinked + r.emailRemovedFromAnswers;
+const total = r.reportEmails + r.waitlistSignups + r.emailLogEntries + r.scansWithIpRemoved.length + r.declinesUnlinked + r.emailRemovedFromAnswers;
 if (!total) {
   console.log(`Nothing found for ${email}.`);
 } else {
   console.log(`Deleted data for ${email}:`);
   console.log(`  Report emails deleted:             ${r.reportEmails}`);
   console.log(`  Waitlist sign-ups deleted:         ${r.waitlistSignups}`);
+  console.log(`  Email send-log entries deleted:    ${r.emailLogEntries}`);
   console.log(`  IP addresses removed from scans:   ${r.scansWithIpRemoved.length}${r.scansWithIpRemoved.length ? ` (${r.scansWithIpRemoved.join(', ')})` : ''}`);
   console.log(`  "Not for me" answers unlinked:     ${r.declinesUnlinked}`);
   console.log(`  Email removed from other answers:  ${r.emailRemovedFromAnswers}`);
