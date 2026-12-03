@@ -1,8 +1,24 @@
+import { Ban, Gauge, ShieldCheck, ShoppingCart, Sparkles } from 'lucide-react';
 import { CONSENT_MISSING, CONSENT_TEXT, FOUNDER } from '@/lib/config';
 import { countView } from '@/lib/visits';
 import { ScanForm } from './scan-form';
 
 export const dynamic = 'force-dynamic'; // so each view can be counted (no cookies, no IP addresses)
+
+/**
+ * Neutral icons, not green ticks or red crosses: those mean real pass/fail results and appear only in reports.
+ * 20px with a 1.75 stroke; decorative, so hidden from screen readers.
+ */
+const ICON = { size: 20, strokeWidth: 1.75, 'aria-hidden': true, className: 'icon' } as const;
+
+const CHECKS = [
+  { Icon: ShoppingCart, text: 'A shopper can find a product, add it to the cart and reach checkout' },
+  { Icon: Sparkles, text: 'AI assistants like ChatGPT and Gemini can read your product pages' },
+  { Icon: ShieldCheck, text: "Bot protection isn't turning real shoppers or assistants away" },
+  { Icon: Gauge, text: 'How quickly your home page shows, and whether returns and contact details are easy to find' },
+];
+
+const NEVER = ['Pay for anything or enter card details', 'Type names, addresses or emails into your store', 'Create accounts or log in', 'Get around CAPTCHAs or other bot protection'];
 
 export default async function Home() {
   await countView('landing', '/');
@@ -17,20 +33,24 @@ export default async function Home() {
       <div className="two-col">
         <section className="panel" aria-labelledby="what-we-check">
           <h2 id="what-we-check">What we check</h2>
-          <ul className="ticks">
-            <li>A shopper can find a product, add it to the cart and reach checkout</li>
-            <li>AI assistants like ChatGPT and Gemini can read your product pages</li>
-            <li>Bot protection isn&apos;t turning real shoppers or assistants away</li>
-            <li>How quickly your home page shows, and whether returns and contact details are easy to find</li>
+          <ul className="icon-list">
+            {CHECKS.map(({ Icon, text }) => (
+              <li key={text}>
+                <Icon {...ICON} />
+                <span>{text}</span>
+              </li>
+            ))}
           </ul>
         </section>
         <section className="panel" aria-labelledby="what-we-never-do">
           <h2 id="what-we-never-do">What we never do</h2>
-          <ul className="ticks never">
-            <li>Pay for anything or enter card details</li>
-            <li>Type names, addresses or emails into your store</li>
-            <li>Create accounts or log in</li>
-            <li>Get around CAPTCHAs or other bot protection</li>
+          <ul className="icon-list never">
+            {NEVER.map((text) => (
+              <li key={text}>
+                <Ban {...ICON} />
+                <span>{text}</span>
+              </li>
+            ))}
           </ul>
         </section>
       </div>

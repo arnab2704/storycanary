@@ -251,3 +251,32 @@ test('a problem on only one device: the report says which, and shows the other d
   expect(await jargonOnPage(page)).toEqual([]);
   expect(await page.locator('body').innerText()).not.toMatch(/real iphone|webkit/i);
 });
+
+test('landing lists: neutral 20px icons, centred on the first line of text; no green or red', async ({ page }) => {
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    for (const [list, colour] of [['What we check', 'rgb(28, 31, 36)'], ['What we never do', 'rgb(93, 100, 112)']] as const) {
+      const items = page.getByRole('region', { name: list }).getByRole('listitem');
+      await expect(items).toHaveCount(4);
+      for (const li of await items.all()) {
+        const m = await li.evaluate((el) => {
+          const svg = el.querySelector('svg')!;
+          const text = el.querySelector('span')!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const firstLine = range.getClientRects()[0];
+          const icon = svg.getBoundingClientRect();
+          return {
+            w: icon.width, h: icon.height, hidden: svg.getAttribute('aria-hidden'), stroke: svg.getAttribute('stroke-width'),
+            colour: getComputedStyle(svg).color, iconMid: icon.top + icon.height / 2, lineMid: firstLine.top + firstLine.height / 2,
+            textLeft: text.getBoundingClientRect().left, iconRight: icon.right,
+          };
+        });
+        expect(m).toMatchObject({ w: 20, h: 20, hidden: 'true', stroke: '1.75', colour });
+        expect(Math.abs(m.iconMid - m.lineMid), `${list} at ${width}px`).toBeLessThanOrEqual(1.5);
+        expect(m.textLeft - m.iconRight).toBeCloseTo(12, 0);
+      }
+    }
+  }
+});
