@@ -49,11 +49,59 @@ export const EMAIL_LIMITS = {
 };
 
 /**
- * Who sends the emails, shown in every email's footer. Replace the placeholder with the business or sole
- * trader's name before sending real emails.
+ * The brand and who runs the site, all from .env so a rename or a new company needs no code change (see
+ * .env.example). Unset values are left out of the pages: the site never shows a placeholder like "[Operator]".
+ */
+export interface SiteInfo {
+  /** BRAND_NAME: the product's name everywhere the site says it. */
+  brandName: string;
+  /** The site's public address (PUBLIC_BASE_URL), without a trailing slash. */
+  baseUrl: string;
+  /** LINKEDIN_URL: the founder's profile (https:// only). No button when unset. */
+  linkedinUrl?: string;
+  /** CONTACT_EMAIL: shown on /about as a mailto link. No "Get in touch" section when unset. */
+  contactEmail?: string;
+  /** The legal small print on /about. No line at all without OPERATOR_NAME. */
+  operator: { name?: string; address?: string; companyNumber?: string; icoNumber?: string };
+}
+
+type Env = Record<string, string | undefined>;
+const envValue = (env: Env, key: string) => env[key]?.trim() || undefined;
+
+export function siteInfo(env: Env = process.env): SiteInfo {
+  const linkedin = envValue(env, 'LINKEDIN_URL');
+  const contact = envValue(env, 'CONTACT_EMAIL');
+  return {
+    brandName: envValue(env, 'BRAND_NAME') ?? 'StoreCanary',
+    baseUrl: (envValue(env, 'PUBLIC_BASE_URL') ?? 'http://localhost:3000').replace(/\/+$/, ''),
+    linkedinUrl: linkedin && /^https:\/\/[^\s"<>]+$/i.test(linkedin) ? linkedin : undefined,
+    contactEmail: contact && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(contact) ? contact : undefined,
+    operator: {
+      name: envValue(env, 'OPERATOR_NAME'),
+      address: envValue(env, 'OPERATOR_ADDRESS'),
+      companyNumber: envValue(env, 'OPERATOR_COMPANY_NUMBER'),
+      icoNumber: envValue(env, 'OPERATOR_ICO_NUMBER'),
+    },
+  };
+}
+
+/** What's missing for a live site; logged once at startup in production (instrumentation.ts). */
+export function siteConfigWarnings(site: SiteInfo): string[] {
+  const out: string[] = [];
+  if (!site.operator.name) out.push('OPERATOR_NAME is not set: the "operated by" line on /about is hidden, and emails say "[Operator]".');
+  if (!site.contactEmail) out.push('CONTACT_EMAIL is not set (or not an email address): /about has no "Get in touch" section.');
+  if (!site.linkedinUrl) out.push('LINKEDIN_URL is not set (or not https://): the LinkedIn links are hidden.');
+  return out;
+}
+
+export const BRAND_NAME = siteInfo().brandName;
+
+/**
+ * Who sends the emails, shown in every email's footer: OPERATOR_NAME in .env. Until it's set, emails say
+ * "[Operator]" (and a production start logs a warning), so fill it in before sending real emails.
  */
 export const OPERATOR = {
-  name: '[Operator]',
+  name: siteInfo().operator.name ?? '[Operator]',
 };
 
 /** Versioned wording: each record stores the version the person agreed to or was shown. */
@@ -80,12 +128,12 @@ export const LIMITS = {
 };
 
 /**
- * "Who's behind this" on the landing page. Put the real photo at public/arnab.jpg (a square photo works best;
- * the file there now is a placeholder) and replace the LinkedIn placeholder below with the real profile address.
+ * "Who's behind this" on the landing page and /about. Put the real photo at public/founder.jpg (a square photo
+ * works best; the file there now is a placeholder). The LinkedIn address is LINKEDIN_URL in .env.
  */
 export const FOUNDER = {
   name: 'Arnab',
   role: 'Test manager with 14 years in retail and banking QA',
-  photo: '/arnab.jpg',
-  linkedin: 'https://www.linkedin.com/in/REPLACE-ME',
+  photo: '/founder.jpg',
+  linkedin: siteInfo().linkedinUrl,
 };

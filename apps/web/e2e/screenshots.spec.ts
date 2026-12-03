@@ -73,3 +73,15 @@ for (const [size, opts] of Object.entries(SIZES)) {
     await ctx.close();
   });
 }
+
+// The About page on its own (no scan needed): npm run screenshots -- --grep "@screenshots about"
+for (const [size, opts] of Object.entries(SIZES)) {
+  test(`@screenshots about ${size}`, async ({ browser, baseURL }: { browser: Browser; baseURL?: string }) => {
+    const ctx = await browser.newContext({ ...opts, baseURL });
+    const page = await ctx.newPage();
+    await page.goto('/about');
+    await expect(page.getByRole('img', { name: 'Arnab, founder' })).toBeVisible();
+    await page.screenshot({ path: `${OUT}/about-${size}.png`, fullPage: true });
+    await ctx.close();
+  });
+}

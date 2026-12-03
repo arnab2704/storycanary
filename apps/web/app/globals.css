@@ -200,3 +200,21 @@ section.block > h2 { font-size: 18px; margin: 0 0 12px; }
 .leave form { margin: 16px 0 0; }
 .leave .stop-all { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
 .leave .stop-all p { margin: 0 0 10px; color: var(--quiet); }
+
+/* About page */
+.about .about-hero { margin-bottom: 24px; }
+.about .panel + .panel { margin-top: 16px; }
+.about-founder { display: flex; flex-direction: column; gap: 14px; }
+.about-founder img { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; background: var(--line); }
+.about-founder p { margin: 0 0 14px; }
+.about-founder .btn.linkedin { width: auto; }
+.icon-list.values li { padding: 8px 0; }
+.about .contact { margin: 0; font-size: 17px; font-weight: 600; word-break: break-word; }
+.about .hint { margin-top: 4px; }
+.small-print { color: var(--quiet); font-size: 13px; margin: 28px 0 0; }
+.site-nav { display: flex; align-items: center; gap: 16px; }
+.site-nav a { color: var(--ink); font-size: 15px; text-decoration: none; font-weight: 500; }
+.site-nav a:hover { text-decoration: underline; }
+@media (min-width: 720px) {
+  .about-founder { flex-direction: row; gap: 20px; align-items: flex-start; }
+}

@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
+import { BRAND_NAME } from '@/lib/config';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'StoreCanary: can customers and AI assistants buy from your store?',
+  title: `${BRAND_NAME}: can customers and AI assistants buy from your store?`,
   description: 'A free check that walks through your online store like a shopper, up to checkout, and explains any problems in plain English.',
 };
 
@@ -28,16 +29,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="wrap">
             <Link href="/" className="brand" prefetch={false}>
               <Mark />
-              StoreCanary
+              {BRAND_NAME}
             </Link>
-            <span className="tag">Free store check</span>
+            <nav aria-label="Main" className="site-nav">
+              <span className="tag">Free store check</span>
+              <Link href="/about" prefetch={false}>About</Link>
+            </nav>
           </div>
         </header>
         <main className="wrap">{children}</main>
         <footer className="site-footer">
           <div className="wrap">
-            <p>StoreCanary never pays, never enters personal details and never creates accounts. It stops on the checkout page.</p>
-            <nav aria-label="Legal" className="footer-links">
+            <p>{BRAND_NAME} never pays, never enters personal details and never creates accounts. It stops on the checkout page.</p>
+            <nav aria-label="Footer" className="footer-links">
+              <Link href="/about">About</Link>
               <Link href="/privacy">Privacy policy</Link>
               <Link href="/terms">Terms of use</Link>
             </nav>

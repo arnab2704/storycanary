@@ -1,5 +1,5 @@
 import { Ban, Gauge, ShieldCheck, ShoppingCart, Sparkles } from 'lucide-react';
-import { CONSENT_MISSING, CONSENT_TEXT, FOUNDER } from '@/lib/config';
+import { BRAND_NAME, CONSENT_MISSING, CONSENT_TEXT, FOUNDER } from '@/lib/config';
 import { countView } from '@/lib/visits';
 import { ScanForm } from './scan-form';
 
@@ -62,7 +62,8 @@ export default async function Home() {
           <h2 id="who">Who&apos;s behind this</h2>
           <p>
             I&apos;m {FOUNDER.name}, a {FOUNDER.role.charAt(0).toLowerCase() + FOUNDER.role.slice(1)}. StoreCanary runs the checks I&apos;d run
-            before a release, on your store. <a href={FOUNDER.linkedin} target="_blank" rel="noopener">Find me on LinkedIn</a>
+            before a release, on your store.{' '}
+            {FOUNDER.linkedin && <a href={FOUNDER.linkedin} target="_blank" rel="noopener">Find me on LinkedIn</a>}
           </p>
         </div>
       </section>

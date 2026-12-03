@@ -284,10 +284,57 @@ test('legal pages: /privacy and /terms render content/*.md, and every page links
   }
   for (const path of ['/', '/privacy', '/terms', '/r/doesnotexist', '/scan/doesnotexist']) {
     await page.goto(path);
-    const footer = page.getByRole('navigation', { name: 'Legal' });
+    const footer = page.getByRole('navigation', { name: 'Footer' });
     await expect(footer.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy');
     await expect(footer.getByRole('link', { name: 'Terms of use' })).toHaveAttribute('href', '/terms');
+    await expect(footer.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about');
   }
+});
+
+test('About page: linked from the header, every section, structured data, and no placeholder small print', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'About' }).click();
+  await expect(page).toHaveURL(/\/about$/);
+  const title = 'About StoreCanary — a test shopper for small online stores';
+  await expect(page).toHaveTitle(title);
+  // As a search engine sees it (a fresh load): one title and one description. In-app navigation can leave the
+  // landing page's description in place until a reload, which only the visitor's own tab ever sees.
+  await page.goto('/about');
+  await expect(page).toHaveTitle(title);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', title);
+
+  await expect(page.getByRole('heading', { level: 1, name: 'We help small online stores make sure customers can buy.' })).toBeVisible();
+  await expect(page.locator('.about-hero')).toContainText('StoreCanary gives every store owner a test shopper');
+  await expect(page.getByRole('heading', { name: 'Why I built this' })).toBeVisible();
+  const photo = page.getByRole('img', { name: 'Arnab, founder' });
+  await expect(photo).toHaveAttribute('src', '/founder.jpg');
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.getByRole('link', { name: 'Connect on LinkedIn' })).toHaveAttribute('href', 'https://www.linkedin.com/in/storecanary-e2e');
+  await expect(page.locator('.icon-list.values li')).toHaveCount(4);
+  await expect(page.getByRole('link', { name: 'Read our privacy policy' })).toHaveAttribute('href', '/privacy');
+  await expect(page.getByRole('link', { name: 'hello@storecanary.example' })).toHaveAttribute('href', 'mailto:hello@storecanary.example');
+  await expect(page.getByText('We read every message.')).toBeVisible();
+
+  // No OPERATOR_NAME in this test server's settings: the line is left out, never shown as "[Operator]".
+  const text = await page.locator('body').innerText();
+  expect(text).not.toContain('[Operator]');
+  expect(text).not.toContain('operated by');
+  expect(await jargonOnPage(page)).toEqual([]);
+
+  const ld = page.locator('script[type="application/ld+json"]');
+  await expect(ld).toHaveCount(1);
+  expect(JSON.parse((await ld.textContent())!)).toEqual({
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'StoreCanary',
+    url: 'http://localhost:3100/',
+    logo: 'http://localhost:3100/logo.png',
+    contactPoint: { '@type': 'ContactPoint', contactType: 'customer support', email: 'hello@storecanary.example' },
+    sameAs: ['https://www.linkedin.com/in/storecanary-e2e'],
+  });
+  const logo = await page.request.get('/logo.png');
+  expect(logo.status()).toBe(200);
+  expect(logo.headers()['content-type']).toBe('image/png');
 });
 
 test('the consent box says "and I agree to the Terms", linked to /terms', async ({ page }) => {
@@ -334,9 +381,9 @@ test("landing page: who's behind this, with photo and LinkedIn link", async ({ p
   const who = page.locator('section.founder');
   await expect(who.getByRole('heading', { name: "Who's behind this" })).toBeVisible();
   await expect(who).toContainText(`I'm Arnab, a test manager with 14 years in retail and banking QA.`);
-  await expect(who.getByRole('link', { name: 'Find me on LinkedIn' })).toHaveAttribute('href', FOUNDER.linkedin);
+  await expect(who.getByRole('link', { name: 'Find me on LinkedIn' })).toHaveAttribute('href', FOUNDER.linkedin!) // LINKEDIN_URL from playwright.e2e.config.ts;
   const photo = who.getByRole('img', { name: 'Photo of Arnab' });
-  await expect(photo).toHaveAttribute('src', '/arnab.jpg');
+  await expect(photo).toHaveAttribute('src', '/founder.jpg');
   await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
 
